@@ -2297,6 +2297,34 @@ mod tests {
             .map_err(|e| e.to_string())
     }
 
+    fn coverage_of(llm: &serde_json::Value, det: &serde_json::Value) -> f64 {
+        let cc = llm.get("contract_coverage");
+        let total = cc
+            .and_then(|v| v.get("must_do_total"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        if total > 0.0 {
+            let hit = cc
+                .and_then(|v| v.get("must_do_hit"))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            return (hit / total).clamp(0.0, 1.0);
+        }
+        let metrics = det.get("metrics");
+        let dt = metrics
+            .and_then(|v| v.get("must_do_total"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        if dt > 0.0 {
+            let dh = metrics
+                .and_then(|v| v.get("must_do_hit"))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            return (dh / dt).clamp(0.0, 1.0);
+        }
+        1.0
+    }
+
     async fn audit_generated(
         client: &crate::llm::LmStudioClient,
         settings: &crate::settings::AppSettings,
@@ -2304,7 +2332,15 @@ mod tests {
         chapter_id: &str,
         text: &str,
         genre: &str,
-    ) -> (serde_json::Value, serde_json::Value, serde_json::Value, usize, usize, u64) {
+    ) -> (
+        serde_json::Value,
+        serde_json::Value,
+        serde_json::Value,
+        usize,
+        usize,
+        u64,
+        f64,
+    ) {
         let det = deterministic_audit(root, chapter_id, text).unwrap();
         let pacing = crate::longform::pacing::audit(root, chapter_id, text, genre).ok();
         let mut p0 = det.p0.len();
@@ -2339,13 +2375,16 @@ mod tests {
             .and_then(|v| v.as_array())
             .map(|a| a.len())
             .unwrap_or(0);
+        let det_value = serde_json::to_value(&det).unwrap_or(serde_json::json!({}));
+        let coverage = coverage_of(&llm, &det_value);
         (
-            serde_json::to_value(&det).unwrap_or(serde_json::json!({})),
+            det_value,
             serde_json::to_value(&pacing).unwrap_or(serde_json::json!({})),
             llm,
             p0,
             p1,
             tokens,
+            coverage,
         )
     }
 
@@ -2506,16 +2545,25 @@ mod tests {
                 continue;
             }
 
-            let (mut detv, mut pacingv, mut llm_audit, mut p0, mut p1, audit_tokens) =
-                audit_generated(&client, &settings, &root, &ch.id, &text, "xuanhuan").await;
+            let (
+                mut detv,
+                mut pacingv,
+                mut llm_audit,
+                mut p0,
+                mut p1,
+                audit_tokens,
+                mut coverage,
+            ) = audit_generated(&client, &settings, &root, &ch.id, &text, "xuanhuan").await;
             total_tokens += audit_tokens;
 
-            if p0 > 0 {
-                let retry_req = crate::writing::WritingRequest {
-                    project_root: root.to_string_lossy().to_string(),
-                    chapter_id: ch.id.clone(),
-                    task: "continue".into(),
-                    instruction: format!(
+            let mut retries = 0;
+            for attempt in 0..2 {
+                if p0 == 0 {
+                    break;
+                }
+                retries += 1;
+                let instruction = if attempt == 0 {
+                    format!(
                         "上一次本章未通过质量审计。必须修复以下 P0：\n{}\n\n合同：\n{}\n\n重写完整本章，严格遵守 must_not。",
                         serde_json::to_string_pretty(&serde_json::json!({
                             "deterministic": &detv,
@@ -2523,24 +2571,117 @@ mod tests {
                         }))
                         .unwrap_or_default(),
                         serde_json::to_string_pretty(&contract).unwrap_or_default()
-                    ),
+                    )
+                } else {
+                    format!(
+                        "第二次重写。上次仍未通过：\n{}\n\n合同：\n{}\n\n必须：全章只保留合同 POV 视角，其他角色只写可见动作/表情/对白，禁止写其内心；删除所有 must_not 违反项；结尾完成 must_do 并收束。只输出正文。",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "deterministic": &detv,
+                            "llm": &llm_audit,
+                        }))
+                        .unwrap_or_default(),
+                        serde_json::to_string_pretty(&contract).unwrap_or_default()
+                    )
+                };
+                let retry_req = crate::writing::WritingRequest {
+                    project_root: root.to_string_lossy().to_string(),
+                    chapter_id: ch.id.clone(),
+                    task: "continue".into(),
+                    instruction,
                     outline_run: Some(true),
                     ..Default::default()
                 };
                 if let Ok(o) = run_bench_task(&client, &settings, &retry_req).await {
                     total_tokens += o.usage.total_tokens as u64;
                     let retry_text = o.text.trim().to_string();
-                    if !retry_text.is_empty() {
-                        text = retry_text;
-                        let second =
-                            audit_generated(&client, &settings, &root, &ch.id, &text, "xuanhuan")
+                    if retry_text.is_empty() {
+                        break;
+                    }
+                    text = retry_text;
+                    let next =
+                        audit_generated(&client, &settings, &root, &ch.id, &text, "xuanhuan")
+                            .await;
+                    detv = next.0;
+                    pacingv = next.1;
+                    llm_audit = next.2;
+                    p0 = next.3;
+                    p1 = next.4;
+                    total_tokens += next.5;
+                    coverage = next.6;
+                } else {
+                    break;
+                }
+            }
+
+            let mut repairs = 0;
+            let coverage_before_repair = coverage;
+            if p0 == 0 && p1 > 0 {
+                let repair_req = crate::writing::WritingRequest {
+                    project_root: root.to_string_lossy().to_string(),
+                    chapter_id: ch.id.clone(),
+                    task: "quality_repair".into(),
+                    instruction: serde_json::to_string_pretty(&serde_json::json!({
+                        "deterministic": &detv,
+                        "llm": &llm_audit,
+                    }))
+                    .unwrap_or_default(),
+                    branch_context_text: Some(text.clone()),
+                    ..Default::default()
+                };
+                if let Ok(o) = run_bench_task(&client, &settings, &repair_req).await {
+                    total_tokens += o.usage.total_tokens as u64;
+                    let revised = o.text.trim().to_string();
+                    if !revised.is_empty() && revised != text {
+                        let next =
+                            audit_generated(&client, &settings, &root, &ch.id, &revised, "xuanhuan")
                                 .await;
-                        detv = second.0;
-                        pacingv = second.1;
-                        llm_audit = second.2;
-                        p0 = second.3;
-                        p1 = second.4;
-                        total_tokens += second.5;
+                        if next.3 == 0 && next.6 + 0.01 >= coverage_before_repair {
+                            repairs = 1;
+                            text = revised;
+                            detv = next.0;
+                            pacingv = next.1;
+                            llm_audit = next.2;
+                            p0 = next.3;
+                            p1 = next.4;
+                            total_tokens += next.5;
+                            coverage = next.6;
+                        }
+                    }
+                }
+            }
+
+            let mut coverage_repairs = 0;
+            if p0 == 0 && coverage < 0.9 {
+                let req = crate::writing::WritingRequest {
+                    project_root: root.to_string_lossy().to_string(),
+                    chapter_id: ch.id.clone(),
+                    task: "quality_repair".into(),
+                    instruction: format!(
+                        "合同 must_do 覆盖率只有 {:.0}%。只补写未兑现的 must_do，不要改写已成立剧情和段落。合同：\n{}",
+                        coverage * 100.0,
+                        serde_json::to_string_pretty(&contract).unwrap_or_default()
+                    ),
+                    branch_context_text: Some(text.clone()),
+                    ..Default::default()
+                };
+                if let Ok(o) = run_bench_task(&client, &settings, &req).await {
+                    total_tokens += o.usage.total_tokens as u64;
+                    let revised = o.text.trim().to_string();
+                    if !revised.is_empty() && revised != text {
+                        let next =
+                            audit_generated(&client, &settings, &root, &ch.id, &revised, "xuanhuan")
+                                .await;
+                        if next.3 == 0 && next.6 > coverage {
+                            coverage_repairs = 1;
+                            text = revised;
+                            detv = next.0;
+                            pacingv = next.1;
+                            llm_audit = next.2;
+                            p0 = next.3;
+                            p1 = next.4;
+                            total_tokens += next.5;
+                            coverage = next.6;
+                        }
                     }
                 }
             }
@@ -2587,6 +2728,10 @@ mod tests {
                 "verdict": verdict,
                 "p0": p0,
                 "p1": p1,
+                "retries": retries,
+                "repairs": repairs,
+                "coverage_repairs": coverage_repairs,
+                "coverage": (coverage * 1000.0).round() / 1000.0,
                 "chars": text.chars().count(),
                 "elapsed_sec": (chapter_started.elapsed().as_millis() as f64 / 1000.0 * 10.0).round() / 10.0,
             }));

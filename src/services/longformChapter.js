@@ -65,6 +65,24 @@ function joinList(value) {
     .join("；");
 }
 
+function coverageOf(audit) {
+  const cc = audit && audit.contract_coverage;
+  const total = Number(cc && cc.must_do_total);
+  if (Number.isFinite(total) && total > 0) {
+    return Math.max(0, Math.min(1, Number(cc.must_do_hit || 0) / total));
+  }
+  const metrics =
+    (audit && audit.deterministic && audit.deterministic.metrics) || {};
+  const detTotal = Number(metrics.must_do_total);
+  if (Number.isFinite(detTotal) && detTotal > 0) {
+    return Math.max(
+      0,
+      Math.min(1, Number(metrics.must_do_hit || 0) / detTotal)
+    );
+  }
+  return 1;
+}
+
 /** 审计校准：合同覆盖/时间线/背景新角色是可修复项，不应直接阻断。 */
 function normalizeAudit(audit) {
   if (!audit) return audit;
@@ -239,40 +257,54 @@ export async function writeChapterFromContract({
     let pacing = first.pacing;
     let audit = first.audit;
 
-    if (audit.p0.length) {
-      onStep(t("longform.retryingP0"));
-      const p0Before = audit.p0.length;
+    const p0Before = audit.p0.length;
+    for (let attempt = 0; audit.p0.length > 0 && attempt < 2; attempt += 1) {
+      onStep(
+        attempt === 0
+          ? t("longform.retryingP0")
+          : t("longform.retryingP0Again")
+      );
       try {
-        const retry = await runLongformTask(t("longform.retryingP0"), {
-          project_root: root,
-          chapter_id: cid,
-          task: "continue",
-          instruction: t("longform.p0RetryInstruction", {
-            json: JSON.stringify(contract, null, 2),
-            issues: JSON.stringify(audit.p0, null, 2),
-          }),
-          selection: "",
-          outline_run: true,
-        });
+        const retry = await runLongformTask(
+          attempt === 0
+            ? t("longform.retryingP0")
+            : t("longform.retryingP0Again"),
+          {
+            project_root: root,
+            chapter_id: cid,
+            task: "continue",
+            instruction: t(
+              attempt === 0
+                ? "longform.p0RetryInstruction"
+                : "longform.p0RetryInstruction2",
+              {
+                json: JSON.stringify(contract, null, 2),
+                issues: JSON.stringify(audit.p0, null, 2),
+              }
+            ),
+            selection: "",
+            outline_run: true,
+          }
+        );
         totalCost += costOf(retry);
         const retryText = resultText(retry);
-        if (retryText && retryText !== text) {
-          text = retryText;
-          first = await auditText(text);
-          det = first.det;
-          pacing = first.pacing;
-          audit = first.audit;
-          audit = {
-            ...audit,
-            p0_retry: {
-              attempted: true,
-              before: p0Before,
-              after: audit.p0.length,
-            },
-          };
-        }
+        if (!retryText || retryText === text) break;
+        text = retryText;
+        first = await auditText(text);
+        det = first.det;
+        pacing = first.pacing;
+        audit = first.audit;
+        audit = {
+          ...audit,
+          p0_retry: {
+            attempted: true,
+            attempts: attempt + 1,
+            before: p0Before,
+            after: audit.p0.length,
+          },
+        };
       } catch {
-        /* 重写失败时保留第一次审计结果 */
+        break;
       }
     }
 
@@ -285,6 +317,7 @@ export async function writeChapterFromContract({
 
     let finalText = text;
     let finalAudit = audit;
+    const coverageBefore = coverageOf(audit);
     if (repair && audit.p1.length) {
       onStep(t("longform.repairing"));
       try {
@@ -311,21 +344,36 @@ export async function writeChapterFromContract({
               },
             };
           } else {
-            const re = await auditLongformText(root, cid, revised);
-            const rePacing = await auditLongformPacing(root, cid, revised);
-            if (re && !arr(re.p0).length) {
+            const reAudit = await auditText(revised);
+            const coverageAfter = coverageOf(reAudit.audit);
+            if (
+              reAudit.audit.p0.length === 0 &&
+              coverageAfter + 0.01 >= coverageBefore
+            ) {
               finalText = revised;
               finalAudit = {
-                ...audit,
-                p1: [...arr(re.p1), ...arr(rePacing && rePacing.issues)],
-                deterministic_after: re,
-                pacing_after: rePacing,
+                ...reAudit.audit,
                 repair: {
                   attempted: true,
                   before: audit.p1.length,
-                  after:
-                    arr(re.p1).length + arr(rePacing && rePacing.issues).length,
+                  after: reAudit.audit.p1.length,
                   changed_ratio: Math.round(changedRatio * 1000) / 1000,
+                  coverage_before: Math.round(coverageBefore * 1000) / 1000,
+                  coverage_after: Math.round(coverageAfter * 1000) / 1000,
+                },
+              };
+            } else {
+              finalAudit = {
+                ...audit,
+                repair: {
+                  attempted: true,
+                  rejected:
+                    reAudit.audit.p0.length > 0
+                      ? "p0_after_repair"
+                      : "coverage_drop",
+                  changed_ratio: Math.round(changedRatio * 1000) / 1000,
+                  coverage_before: Math.round(coverageBefore * 1000) / 1000,
+                  coverage_after: Math.round(coverageAfter * 1000) / 1000,
                 },
               };
             }
@@ -333,6 +381,50 @@ export async function writeChapterFromContract({
         }
       } catch {
         /* 修复失败时保留原正文与审计结果 */
+      }
+    }
+
+    // 覆盖率不足时只补 must_do，不整章重写。
+    const coverageNow = coverageOf(finalAudit);
+    if (coverageNow < 0.9) {
+      onStep(t("longform.repairingCoverage"));
+      try {
+        const covRepair = await runLongformTask(
+          t("longform.repairingCoverage"),
+          {
+            project_root: root,
+            chapter_id: cid,
+            task: "quality_repair",
+            instruction: t("longform.coverageRepairInstruction", {
+              json: JSON.stringify(contract, null, 2),
+              coverage: `${Math.round(coverageNow * 100)}%`,
+            }),
+            selection: "",
+            branch_context_text: finalText,
+          }
+        );
+        totalCost += costOf(covRepair);
+        const covText = resultText(covRepair);
+        if (covText && covText !== finalText) {
+          const reAudit = await auditText(covText);
+          const coverageAfter = coverageOf(reAudit.audit);
+          if (
+            reAudit.audit.p0.length === 0 &&
+            coverageAfter > coverageNow
+          ) {
+            finalText = covText;
+            finalAudit = {
+              ...reAudit.audit,
+              coverage_repair: {
+                attempted: true,
+                before: Math.round(coverageNow * 1000) / 1000,
+                after: Math.round(coverageAfter * 1000) / 1000,
+              },
+            };
+          }
+        }
+      } catch {
+        /* 补写失败时保留当前稿 */
       }
     }
 
