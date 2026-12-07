@@ -7,6 +7,31 @@ import { tLocale } from "../i18n/index.js";
 
 const WRITING_LOCALES = ["zh-CN", "en", "ja"];
 
+/** 通用连续规则（时间 / 亲属 / 一句话大纲）只在系统层注入一次，不再写进每章 must_not */
+function genericContinuityTexts() {
+  const out = [];
+  for (const loc of WRITING_LOCALES) {
+    for (const key of ["continuity.mustNot", "continuity.oneLineHint"]) {
+      const text = String(tLocale(loc, key) || "").trim();
+      if (text) out.push(text);
+    }
+  }
+  return out;
+}
+
+/**
+ * 去掉模型或旧数据塞进本章 must_not 的通用连续规则。
+ * 这些规则已由 character_lock / 按纲指令统一注入，逐章重复只会稀释真正的本章约束。
+ * @param {string} text
+ */
+export function stripGlobalContinuityMustNot(text) {
+  let out = String(text || "");
+  for (const generic of genericContinuityTexts()) {
+    out = out.split(generic).join(" ");
+  }
+  return out.replace(/[ \t]+/g, " ").trim();
+}
+
 function writingT(key, values) {
   return tLocale(appState.settings?.writing_locale || "zh-CN", key, values);
 }
@@ -51,22 +76,8 @@ export function seedTitleFromOutline(outline) {
   return [...line].slice(0, 24).join("");
 }
 
-function alreadyHasContinuityMustNot(parts) {
-  const texts = WRITING_LOCALES.map((loc) => tLocale(loc, "continuity.mustNot")).filter(Boolean);
-  return parts.some((p) => texts.some((text) => p.includes(text) || text.includes(p)));
-}
-
-export function composeMustNot(row, bookOutline) {
-  const parts = [];
-  const user = String((row && (row.must_not || row.mustNot)) || "").trim();
-  if (user) parts.push(user);
-  const outline = String(bookOutline || "").trim();
-  const outlineChars = [...outline.replace(/\s+/g, "")].length;
-  if (outline && outlineChars < 80) {
-    parts.push(writingT("continuity.oneLineHint"));
-  }
-  if (!alreadyHasContinuityMustNot(parts)) {
-    parts.push(continuityMustNot());
-  }
-  return parts.join(" ");
+export function composeMustNot(row, _bookOutline) {
+  return stripGlobalContinuityMustNot(
+    (row && (row.must_not || row.mustNot)) || ""
+  );
 }

@@ -47,6 +47,18 @@ pub enum WritingTask {
     BeatsToStoryboard,
     /** 正文/分镜 → 绘图提示词 JSON */
     ContentToImagePrompt,
+    /** 长篇：卷规划 JSON */
+    PlanVolume,
+    /** 长篇：弧规划 JSON */
+    PlanArc,
+    /** 长篇：单章合同 JSON */
+    ChapterContract,
+    /** 长篇：从正文抽取状态变化 JSON */
+    StateExtract,
+    /** 长篇：质量审计 JSON */
+    QualityAudit,
+    /** 长篇：按审计 P1 修复正文 */
+    QualityRepair,
 }
 
 impl WritingTask {
@@ -69,6 +81,12 @@ impl WritingTask {
             "outline_to_mindmap" | "mindmap_outline" => Ok(Self::OutlineToMindmap),
             "beats_to_storyboard" | "storyboard_from_beats" => Ok(Self::BeatsToStoryboard),
             "content_to_image_prompt" | "image_prompt" => Ok(Self::ContentToImagePrompt),
+            "plan_volume" | "longform_volume" => Ok(Self::PlanVolume),
+            "plan_arc" | "longform_arc" => Ok(Self::PlanArc),
+            "chapter_contract" | "longform_contract" => Ok(Self::ChapterContract),
+            "state_extract" | "longform_state" => Ok(Self::StateExtract),
+            "quality_audit" | "longform_audit" => Ok(Self::QualityAudit),
+            "quality_repair" | "repair_chapter" => Ok(Self::QualityRepair),
             _ => Err(AppError::t_fmt("errors.unknownWritingTask", &[("task", s)])),
         }
     }
@@ -92,6 +110,12 @@ impl WritingTask {
             Self::OutlineToMindmap => crate::prompt_i18n::prompt("outline_to_mindmap.md"),
             Self::BeatsToStoryboard => crate::prompt_i18n::prompt("beats_to_storyboard.md"),
             Self::ContentToImagePrompt => crate::prompt_i18n::prompt("content_to_image_prompt.md"),
+            Self::PlanVolume => crate::prompt_i18n::prompt("plan_volume.md"),
+            Self::PlanArc => crate::prompt_i18n::prompt("plan_arc.md"),
+            Self::ChapterContract => crate::prompt_i18n::prompt("chapter_contract.md"),
+            Self::StateExtract => crate::prompt_i18n::prompt("state_extract.md"),
+            Self::QualityAudit => crate::prompt_i18n::prompt("quality_audit.md"),
+            Self::QualityRepair => crate::prompt_i18n::prompt("repair_chapter.md"),
         }
     }
 
@@ -114,6 +138,12 @@ impl WritingTask {
             Self::OutlineToMindmap => "outline_to_mindmap",
             Self::BeatsToStoryboard => "beats_to_storyboard",
             Self::ContentToImagePrompt => "content_to_image_prompt",
+            Self::PlanVolume => "plan_volume",
+            Self::PlanArc => "plan_arc",
+            Self::ChapterContract => "chapter_contract",
+            Self::StateExtract => "state_extract",
+            Self::QualityAudit => "quality_audit",
+            Self::QualityRepair => "quality_repair",
         }
     }
 
@@ -133,6 +163,12 @@ impl WritingTask {
                 | Self::OutlineToMindmap
                 | Self::BeatsToStoryboard
                 | Self::ContentToImagePrompt
+                | Self::PlanVolume
+                | Self::PlanArc
+                | Self::ChapterContract
+                | Self::StateExtract
+                | Self::QualityAudit
+                | Self::QualityRepair
         )
     }
 }
@@ -183,6 +219,15 @@ pub struct WritingRequest {
     /// 扫描时冻结的情节/喜好名单；Some 时 `trope_extract` 不再读盘，前缀可跨块缓存
     #[serde(default)]
     pub known_tropes_snapshot: Option<String>,
+    /// 长篇规划：卷序号（从 1 开始；None 用当前卷数 +1）
+    #[serde(default)]
+    pub volume_index: Option<u32>,
+    /// 长篇规划：本次希望生成的章数（None 用配置/默认）
+    #[serde(default)]
+    pub target_chapters: Option<u32>,
+    /// 长篇规划：上游计划 JSON（卷规划给弧规划、弧规划给章合同）
+    #[serde(default)]
+    pub plan_json: Option<String>,
 }
 
 /// 单次生成实际注入的上下文来源（挂到生成块，便于回看情节依据）
@@ -295,54 +340,191 @@ fn approx_tokens(text: &str) -> u32 {
     ((text.chars().count() as f32) / 1.5).ceil() as u32
 }
 
-/// 按优先级裁切 prompt：先缩 lore/plot/recent，保护 outline/focus/beats/anchor/canon
-fn trim_user_prompt_to_budget(user: &str, budget: u32) -> String {
+/// 可裁剪的 prompt 区块：起始标题 -> 下一个区块标题。
+type SectionPair = (&'static str, &'static str);
+
+/// 续写：先砍远处的设定/总谱，最后才动近文与上章收束。
+const CONTINUE_SHRINK: &[SectionPair] = &[
+    ("勾选文风（须体现在叙述与对白；空则忽略）：", "角色人称锁（不可违背）："),
+    ("关系：", "Canon（锁定不可违背）："),
+    ("卷弧：", "本章焦点："),
+    ("故事线与承诺：", "时间线（近期）："),
+    ("时间线（近期）：", "关系："),
+    ("相关设定：", "勾选情节与喜好（须兑现过程；空则忽略）："),
+    ("勾选情节与喜好（须兑现过程；空则忽略）：", "勾选文风（须体现在叙述与对白；空则忽略）："),
+    ("场景节拍：", "节拍状态（pending / in_progress / completed；只推进 in_progress）："),
+    ("节拍状态（pending / in_progress / completed；只推进 in_progress）：", "叙事方向锚点（本轮必须朝此推进）："),
+    ("记忆摘要：", "前文（滑动窗口）："),
+    ("上章收束（跨章必须衔接；开篇可忽略）：", "记忆摘要："),
+    ("前文（滑动窗口）：", "用户指令："),
+];
+
+/// 大纲/结构：先砍近文，保留设定与总谱。
+const OUTLINE_SHRINK: &[SectionPair] = &[
+    ("前文（滑动窗口）：", "用户指令："),
+    ("记忆摘要：", "前文（滑动窗口）："),
+    ("上章收束（跨章必须衔接；开篇可忽略）：", "记忆摘要："),
+    ("勾选文风（须体现在叙述与对白；空则忽略）：", "角色人称锁（不可违背）："),
+    ("场景节拍：", "节拍状态（pending / in_progress / completed；只推进 in_progress）："),
+    ("节拍状态（pending / in_progress / completed；只推进 in_progress）：", "叙事方向锚点（本轮必须朝此推进）："),
+    ("关系：", "Canon（锁定不可违背）："),
+    ("时间线（近期）：", "关系："),
+    ("故事线与承诺：", "时间线（近期）："),
+    ("相关设定：", "勾选情节与喜好（须兑现过程；空则忽略）："),
+];
+
+/// 默认：暂不自动裁剪未知模板，避免误剪硬约束。
+const DEFAULT_SHRINK: &[SectionPair] = &[];
+
+fn shrink_order_for(task: &WritingTask) -> &'static [SectionPair] {
+    match task {
+        WritingTask::Continue => CONTINUE_SHRINK,
+        WritingTask::Outline | WritingTask::OutlineToBeats => OUTLINE_SHRINK,
+        _ => DEFAULT_SHRINK,
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct BudgetReport {
+    budget: u32,
+    before_tokens: u32,
+    after_tokens: u32,
+    trimmed: Vec<String>,
+    over_budget: bool,
+}
+
+impl BudgetReport {
+    fn summary(&self) -> String {
+        let trimmed = if self.trimmed.is_empty() {
+            "无".to_string()
+        } else {
+            self.trimmed.join("、")
+        };
+        format!(
+            "{}→{}/{} tokens；裁剪：{}；{}",
+            self.before_tokens,
+            self.after_tokens,
+            self.budget,
+            trimmed,
+            if self.over_budget {
+                "硬约束超预算，已停止裁剪"
+            } else {
+                "在预算内"
+            }
+        )
+    }
+}
+
+/// 按优先级裁切 prompt：只缩可裁剪区块，Tier 0/1（章纲/必做/禁止/人称/Canon/指令）绝不截断。
+fn trim_user_prompt_to_budget(user: &str, budget: u32, task: &WritingTask) -> (String, BudgetReport) {
+    let mut report = BudgetReport {
+        budget,
+        before_tokens: approx_tokens(user),
+        ..Default::default()
+    };
     let mut out = user.to_string();
     if approx_tokens(&out) <= budget {
-        return out;
+        report.after_tokens = report.before_tokens;
+        return (out, report);
     }
-    let shrink_pairs: [(&str, &str); 4] = [
-        ("前文（滑动窗口）：", "用户指令："),
-        ("相关设定：", "本章大纲："),
-        ("时间线（近期）：", "关系："),
-        ("故事线与承诺：", "时间线（近期）："),
-    ];
-    for _ in 0..24 {
+    let order = shrink_order_for(task);
+    let mut seen: Vec<String> = Vec::new();
+    // 每轮只缩一个区块，避免一次把所有可选内容砍光；最多 96 次。
+    for _ in 0..96 {
         if approx_tokens(&out) <= budget {
             break;
         }
-        let mut done = false;
-        for (start, end) in shrink_pairs {
+        let mut did = false;
+        for (start, end) in order {
             if let Some(next) = shrink_marked_section(&out, start, end, 0.82) {
                 out = next;
-                done = true;
+                let label = start.trim_end_matches('：').trim().to_string();
+                if !seen.iter().any(|x| x == &label) {
+                    seen.push(label);
+                }
+                did = true;
                 break;
             }
         }
-        if !done {
-            let chars: Vec<char> = out.chars().collect();
-            if chars.len() <= 500 {
-                break;
-            }
-            let keep = (chars.len() as f32 * 0.92) as usize;
-            out = chars[..keep.max(400)].iter().collect();
-            out.push_str("\n…(上下文已截断)");
+        if !did {
             break;
         }
     }
-    out
+    report.after_tokens = approx_tokens(&out);
+    report.trimmed = seen;
+    report.over_budget = report.after_tokens > budget;
+    if report.over_budget {
+        eprintln!(
+            "[writing] context over budget after optional trims: {} > {} tokens; hard constraints kept",
+            report.after_tokens, budget
+        );
+    }
+    (out, report)
 }
 
-fn shrink_marked_section(text: &str, start_marker: &str, end_marker: &str, ratio: f32) -> Option<String> {
-    let start = text.find(start_marker)?;
+/// 所有 prompt 区块标题；用于按“下一个区块”确定裁剪边界，兼容不同模板的区块顺序。
+const SECTION_MARKERS: &[&str] = &[
+    "文风：",
+    "卷弧：",
+    "本章焦点：",
+    "当前节拍（按纲续写时本轮唯一任务）：",
+    "场景节拍：",
+    "节拍状态（pending / in_progress / completed；只推进 in_progress）：",
+    "叙事方向锚点（本轮必须朝此推进）：",
+    "动态禁止清单（禁止再写）：",
+    "故事线与承诺：",
+    "时间线（近期）：",
+    "关系：",
+    "Canon（锁定不可违背）：",
+    "相关设定：",
+    "勾选情节与喜好（须兑现过程；空则忽略）：",
+    "勾选文风（须体现在叙述与对白；空则忽略）：",
+    "角色人称锁（不可违背）：",
+    "本章大纲：",
+    "上章收束（跨章必须衔接；开篇可忽略）：",
+    "记忆摘要：",
+    "前文（滑动窗口）：",
+    "用户指令：",
+];
+
+fn find_marker_line(text: &str, marker: &str) -> Option<usize> {
+    let mut from = 0usize;
+    while let Some(pos) = text[from..].find(marker) {
+        let abs = from + pos;
+        let at_line_start = abs == 0 || text[..abs].ends_with('\n');
+        if at_line_start {
+            return Some(abs);
+        }
+        from = abs + marker.len();
+    }
+    None
+}
+
+fn shrink_marked_section(
+    text: &str,
+    start_marker: &str,
+    _end_marker: &str,
+    ratio: f32,
+) -> Option<String> {
+    let start = find_marker_line(text, start_marker)?;
     let body_start = start + start_marker.len();
     let rest = &text[body_start..];
-    let end_off = rest.find(end_marker).unwrap_or(rest.len());
+    // 不依赖调用方给的 end：按全文区块标题找“下一个区块”，避免模板顺序变化时
+    // 把硬约束区块（本章大纲/角色锁/Canon/用户指令）一起剪掉。
+    let end_off = SECTION_MARKERS
+        .iter()
+        .filter(|m| **m != start_marker)
+        .filter_map(|m| find_marker_line(rest, m))
+        .min()
+        .unwrap_or(rest.len());
     if end_off < 80 {
         return None;
     }
     let section = &rest[..end_off];
-    let trimmed: String = section.chars().take((section.chars().count() as f32 * ratio) as usize).collect();
+    let trimmed: String = section
+        .chars()
+        .take((section.chars().count() as f32 * ratio) as usize)
+        .collect();
     if trimmed.chars().count() + 20 >= section.chars().count() {
         return None;
     }
@@ -968,6 +1150,23 @@ pub fn assemble_messages_with_scores(
     // 按当前分块过滤记忆，避免已删正文的旧笔记继续进 prompt
     let memory = project::memory_filtered_for_chapter(root, &req.chapter_id)?;
 
+    // 长篇规划：卷 / 弧 / 章合同，走独立的最小上下文，不灌续写窗口
+    if matches!(
+        &task,
+        WritingTask::PlanVolume | WritingTask::PlanArc | WritingTask::ChapterContract
+    ) {
+        return assemble_longform_plan(settings, req, &task, &opened.project, &chapter, root);
+    }
+    if task == WritingTask::StateExtract {
+        return assemble_state_extract(settings, req, &opened.project, &chapter, &content, root);
+    }
+    if task == WritingTask::QualityAudit {
+        return assemble_quality_audit(settings, req, &chapter, &content, root);
+    }
+    if task == WritingTask::QualityRepair {
+        return assemble_quality_repair(settings, req, &chapter, &content, root);
+    }
+
     // 块蒸馏：极简组装，不拉 lore/RAG
     if task == WritingTask::BlockDigest {
         let block_text = if !req.selection.trim().is_empty() {
@@ -1281,6 +1480,10 @@ pub fn assemble_messages_with_scores(
             recent
         }
         WritingTask::OutlineToChapters | WritingTask::OutlineToMindmap => String::new(),
+        WritingTask::PlanVolume | WritingTask::PlanArc | WritingTask::ChapterContract
+        | WritingTask::StateExtract | WritingTask::QualityAudit | WritingTask::QualityRepair => {
+            String::new()
+        }
         WritingTask::BlockDigest
         | WritingTask::CastExtract
         | WritingTask::TropeExtract
@@ -1423,6 +1626,7 @@ pub fn assemble_messages_with_scores(
         continuity::append_continuity_locks(
             &gender,
             opened.project.book_outline.as_str(),
+            &format!("{}\n{}", chapter.title, chapter.summary),
             &lore,
             &prev_chapter_bridge,
         )
@@ -1600,7 +1804,8 @@ pub fn assemble_messages_with_scores(
     );
 
     let budget = settings.context_budget;
-    user = trim_user_prompt_to_budget(&user, budget);
+    let (compiled_user, budget_report) = trim_user_prompt_to_budget(&user, budget, &task);
+    user = compiled_user;
 
     // 同步 beats 进度 sidecar
     if !chapter.beats.is_empty() {
@@ -1609,6 +1814,12 @@ pub fn assemble_messages_with_scores(
 
     // 溯源摘要：写入生成块，方便回看「这段凭什么写出来」
     let mut context_sources = WritingContextSources::default();
+    context_sources.items.push(ContextSourceItem {
+        kind: "budget".into(),
+        id: String::new(),
+        title: "上下文预算".into(),
+        detail: budget_report.summary(),
+    });
     if !req.instruction.trim().is_empty() {
         context_sources.items.push(ContextSourceItem {
             kind: "instruction".into(),
@@ -1723,6 +1934,407 @@ pub fn assemble_messages_with_scores(
         ],
         context_sources,
     })
+}
+
+fn extract_volume_constraints(plan: &serde_json::Value) -> String {
+    let Some(v) = plan.get("volume") else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    if let Some(x) = v.get("antagonist").and_then(|x| x.as_str()).filter(|x| !x.trim().is_empty()) {
+        parts.push(format!("本卷主要对手：{x}"));
+    }
+    if let Some(x) = v.get("map").and_then(|x| x.as_str()).filter(|x| !x.trim().is_empty()) {
+        parts.push(format!("本卷主要地图：{x}"));
+    }
+    if let Some(x) = v
+        .get("power_ceiling")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.trim().is_empty())
+    {
+        parts.push(format!("本卷战力上限：{x}"));
+    }
+    if let Some(arr) = v.get("arc_goals").and_then(|x| x.as_array()) {
+        let goals: Vec<&str> = arr.iter().filter_map(|x| x.as_str()).collect();
+        if !goals.is_empty() {
+            parts.push(format!("本卷弧目标：{}", goals.join("；")));
+        }
+    }
+    parts.join("\n")
+}
+
+fn assemble_longform_plan(
+    settings: &AppSettings,
+    req: &WritingRequest,
+    task: &WritingTask,
+    project: &project::NovelProject,
+    chapter: &project::ChapterMeta,
+    root: &Path,
+) -> AppResult<AssembledWriting> {
+    let cfg = crate::longform::load_config(root).unwrap_or_default();
+    let book_outline = if project.book_outline.trim().is_empty() {
+        if req.instruction.trim().is_empty() {
+            "（无全书大纲）".to_string()
+        } else {
+            req.instruction.clone()
+        }
+    } else {
+        project.book_outline.clone()
+    };
+    let genre = if project.genre.trim().is_empty() {
+        cfg.genre_pack.clone()
+    } else {
+        project.genre.clone()
+    };
+    let word_target = settings.resolve_writing_target_chars().to_string();
+    let volume_index = req
+        .volume_index
+        .unwrap_or_else(|| project.volumes.len() as u32 + 1);
+    let target_chapters = req.target_chapters.unwrap_or(match task {
+        WritingTask::PlanVolume => 100,
+        WritingTask::PlanArc => 12,
+        _ => 1,
+    });
+    let chapter_index = project
+        .chapters
+        .iter()
+        .position(|c| c.id == chapter.id)
+        .map(|i| i + 1)
+        .unwrap_or(1);
+
+    let previous_volumes = if project.volumes.is_empty() {
+        "（无上卷）".to_string()
+    } else {
+        project
+            .volumes
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                format!(
+                    "第{}卷《{}》：目标={}；摘要={}；章数={}",
+                    i + 1,
+                    v.title,
+                    if v.arc_goal.trim().is_empty() { "（未设）" } else { v.arc_goal.trim() },
+                    if v.arc_summary.trim().is_empty() { "（未设）" } else { v.arc_summary.trim() },
+                    v.chapter_ids.len()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let latest_volume_plan = crate::longform::latest_plan(root, "volume").ok().flatten();
+    let volume_json = if let Some(plan) = latest_volume_plan.as_ref() {
+        serde_json::to_string_pretty(&plan.plan).unwrap_or_else(|_| "（无）".into())
+    } else if let Some(text) = req.plan_json.clone() {
+        text
+    } else {
+        let vol = cfg
+            .current_volume_id
+            .as_ref()
+            .and_then(|id| project.volumes.iter().find(|v| &v.id == id))
+            .or_else(|| project.volumes.last());
+        match vol {
+            Some(v) => serde_json::to_string_pretty(v).unwrap_or_else(|_| "（无）".into()),
+            None => "（无卷计划；请先做卷规划）".into(),
+        }
+    };
+    let volume_constraints = latest_volume_plan
+        .as_ref()
+        .map(|p| extract_volume_constraints(&p.plan))
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "（无卷约束；以本章弧/合同为准）".into());
+    let prev_bridge = build_prev_chapter_bridge(root, project, &chapter.id);
+    let canon_text = crate::story::load_canon(root)
+        .map(|c| crate::story::canon_for_prompt(&c, true))
+        .unwrap_or_else(|_| "（无 Canon）".into());
+    let summary_text = if chapter.summary.trim().is_empty() {
+        "（无）"
+    } else {
+        chapter.summary.trim()
+    };
+    let state_snapshot = format!(
+        "上章收束：{prev_bridge}\n本章已有状态：时间=（M4 状态库尚未接入）；地点=（M4 状态库尚未接入）；章纲={summary_text}；必达={}；禁止={}\nCanon：\n{canon_text}",
+        if chapter.must_do.trim().is_empty() { "（无）" } else { chapter.must_do.trim() },
+        if chapter.must_not.trim().is_empty() { "（无）" } else { chapter.must_not.trim() },
+    );
+    let volume_summary = volume_json.clone();
+    let arc_summary = req.plan_json.clone().unwrap_or_else(|| {
+        if chapter.summary.trim().is_empty() {
+            "（无弧计划；按本章目标自行约束）".into()
+        } else {
+            chapter.summary.clone()
+        }
+    });
+    let must_do = if chapter.must_do.trim().is_empty() {
+        chapter.summary.trim().to_string()
+    } else {
+        chapter.must_do.clone()
+    };
+    let must_not = if chapter.must_not.trim().is_empty() {
+        "（无）".to_string()
+    } else {
+        chapter.must_not.clone()
+    };
+    let instruction = if req.instruction.trim().is_empty() {
+        "（无额外要求）"
+    } else {
+        req.instruction.trim()
+    };
+    let target_chapters_text = target_chapters.to_string();
+    let volume_index_text = volume_index.to_string();
+    let chapter_index_text = chapter_index.to_string();
+    let pacing_plan = {
+        let volume_end = project
+            .volumes
+            .iter()
+            .find(|v| v.chapter_ids.iter().any(|id| id == &chapter.id))
+            .and_then(|v| v.chapter_ids.last())
+            .map(|id| id == &chapter.id)
+            .unwrap_or(false);
+        crate::longform::pacing::slot_prompt_with_volume(
+            chapter_index as u32,
+            &cfg.genre_pack,
+            volume_end,
+        )
+    };
+
+    let tpl = task.template();
+    let user = render_template(
+        tpl,
+        &[
+            ("book_outline", book_outline.as_str()),
+            ("volume_index", volume_index_text.as_str()),
+            ("target_chapters", target_chapters_text.as_str()),
+            ("word_target", word_target.as_str()),
+            ("genre", genre.as_str()),
+            ("style", project.style.as_str()),
+            ("previous_volumes", previous_volumes.as_str()),
+            ("volume_json", volume_json.as_str()),
+            ("previous_summary", prev_bridge.as_str()),
+            ("chapter_index", chapter_index_text.as_str()),
+            ("pacing_plan", pacing_plan.as_str()),
+            ("volume_constraints", volume_constraints.as_str()),
+            ("volume_summary", volume_summary.as_str()),
+            ("arc_summary", arc_summary.as_str()),
+            ("previous_chapter", prev_bridge.as_str()),
+            ("state_snapshot", state_snapshot.as_str()),
+            ("must_do", must_do.as_str()),
+            ("must_not", must_not.as_str()),
+            ("canon", canon_text.as_str()),
+            ("instruction", instruction),
+        ],
+    );
+
+    Ok(AssembledWriting {
+        messages: vec![
+            ChatMessage {
+                role: "system".into(),
+                content: "你是小说结构规划师，只输出规定 JSON，不要解释。".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: user,
+            },
+        ],
+        context_sources: WritingContextSources {
+            items: vec![ContextSourceItem {
+                kind: "outline".into(),
+                id: chapter.id.clone(),
+                title: chapter.title.clone(),
+                detail: take_chars_brief(&book_outline, 120),
+            }],
+        },
+    })
+}
+
+fn assemble_state_extract(
+    settings: &AppSettings,
+    req: &WritingRequest,
+    project: &project::NovelProject,
+    chapter: &project::ChapterMeta,
+    content: &str,
+    root: &Path,
+) -> AppResult<AssembledWriting> {
+    let chapter_no = project
+        .chapters
+        .iter()
+        .position(|c| c.id == chapter.id)
+        .map(|i| i + 1)
+        .unwrap_or(1)
+        .to_string();
+    let known_entities = crate::longform::list_entities(root, "", 200)
+        .map(|rows| {
+            if rows.is_empty() {
+                "（无；请从正文中登记）".to_string()
+            } else {
+                rows.iter()
+                    .map(|e| format!("{}（{}）", e.name, e.kind))
+                    .collect::<Vec<_>>()
+                    .join("、")
+            }
+        })
+        .unwrap_or_else(|_| "（无）".into());
+    let previous_state = crate::longform::state_summary(root)
+        .ok()
+        .and_then(|s| s.latest_snapshot)
+        .map(|s| serde_json::to_string_pretty(&s.snapshot).unwrap_or_default())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "（无；这是第一次抽取）".into());
+    // 正文最多占约 30k 字；再按 context_budget 收紧，避免状态抽取把预算吃光。
+    let budget_cap = ((settings.context_budget as f32) * 1.5).max(4_000.0) as usize;
+    let cap = budget_cap.min(30_000);
+    let chapter_text: String = content.chars().take(cap).collect();
+    let instruction = if req.instruction.trim().is_empty() {
+        "（无额外要求）"
+    } else {
+        req.instruction.trim()
+    };
+    let user = render_template(
+        task_template_state_extract(),
+        &[
+            ("chapter_no", chapter_no.as_str()),
+            ("chapter_text", chapter_text.as_str()),
+            ("known_entities", known_entities.as_str()),
+            ("previous_state", previous_state.as_str()),
+            ("instruction", instruction),
+        ],
+    );
+    Ok(AssembledWriting {
+        messages: vec![
+            ChatMessage {
+                role: "system".into(),
+                content: "你是小说状态管理员，只输出规定 JSON，不要解释。".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: user,
+            },
+        ],
+        context_sources: WritingContextSources {
+            items: vec![ContextSourceItem {
+                kind: "outline".into(),
+                id: chapter.id.clone(),
+                title: chapter.title.clone(),
+                detail: "state_extract".into(),
+            }],
+        },
+    })
+}
+
+fn assemble_quality_audit(
+    settings: &AppSettings,
+    _req: &WritingRequest,
+    chapter: &project::ChapterMeta,
+    content: &str,
+    root: &Path,
+) -> AppResult<AssembledWriting> {
+    let Some(record) = crate::longform::get_contract(root, &chapter.id)? else {
+        return Err(AppError::msg("quality_audit: chapter has no contract"));
+    };
+    let contract = serde_json::to_string_pretty(&record.contract).unwrap_or_default();
+    let canon = crate::story::load_canon(root)
+        .map(|c| crate::story::canon_for_prompt(&c, true))
+        .unwrap_or_else(|_| "（无 Canon）".into());
+    let state_delta = crate::longform::state_summary(root)
+        .ok()
+        .and_then(|s| s.latest_snapshot)
+        .map(|s| serde_json::to_string_pretty(&s.snapshot).unwrap_or_default())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "（无状态快照；按正文判断）".into());
+    let volume_constraints = crate::longform::latest_plan(root, "volume")
+        .ok()
+        .flatten()
+        .map(|p| extract_volume_constraints(&p.plan))
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "（无卷约束）".into());
+    let budget_cap = ((settings.context_budget as f32) * 1.5).max(4_000.0) as usize;
+    let cap = budget_cap.min(30_000);
+    let chapter_text: String = content.chars().take(cap).collect();
+    let user = render_template(
+        crate::prompt_i18n::prompt("quality_audit.md"),
+        &[
+            ("contract", contract.as_str()),
+            ("chapter_text", chapter_text.as_str()),
+            ("state_delta", state_delta.as_str()),
+            ("canon", canon.as_str()),
+            ("volume_constraints", volume_constraints.as_str()),
+        ],
+    );
+    Ok(AssembledWriting {
+        messages: vec![
+            ChatMessage {
+                role: "system".into(),
+                content: "你是小说质量审计员，只输出规定 JSON，不要解释。".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: user,
+            },
+        ],
+        context_sources: WritingContextSources {
+            items: vec![ContextSourceItem {
+                kind: "outline".into(),
+                id: chapter.id.clone(),
+                title: chapter.title.clone(),
+                detail: "quality_audit".into(),
+            }],
+        },
+    })
+}
+
+fn assemble_quality_repair(
+    settings: &AppSettings,
+    req: &WritingRequest,
+    chapter: &project::ChapterMeta,
+    content: &str,
+    root: &Path,
+) -> AppResult<AssembledWriting> {
+    let Some(record) = crate::longform::get_contract(root, &chapter.id)? else {
+        return Err(AppError::msg("quality_repair: chapter has no contract"));
+    };
+    let contract = serde_json::to_string_pretty(&record.contract).unwrap_or_default();
+    let issues = if req.instruction.trim().is_empty() {
+        "（无明确问题；按正文自行修复明显问题）".to_string()
+    } else {
+        req.instruction.clone()
+    };
+    let budget_cap = ((settings.context_budget as f32) * 1.5).max(4_000.0) as usize;
+    let cap = budget_cap.min(30_000);
+    let chapter_text: String = content.chars().take(cap).collect();
+    let user = render_template(
+        crate::prompt_i18n::prompt("repair_chapter.md"),
+        &[
+            ("contract", contract.as_str()),
+            ("issues", issues.as_str()),
+            ("chapter_text", chapter_text.as_str()),
+            ("instruction", "（无额外要求）"),
+        ],
+    );
+    Ok(AssembledWriting {
+        messages: vec![
+            ChatMessage {
+                role: "system".into(),
+                content: "你是章节修复编辑，只输出修复后的完整正文，不要解释。".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: user,
+            },
+        ],
+        context_sources: WritingContextSources {
+            items: vec![ContextSourceItem {
+                kind: "outline".into(),
+                id: chapter.id.clone(),
+                title: chapter.title.clone(),
+                detail: "quality_repair".into(),
+            }],
+        },
+    })
+}
+
+fn task_template_state_extract() -> &'static str {
+    crate::prompt_i18n::prompt("state_extract.md")
 }
 
 fn visual_sheets_for_prompt(root: &Path) -> String {
@@ -2134,6 +2746,7 @@ pub async fn run_writing(
         let outline_run = request_is_outline_run(req);
         let fill_ctx = build_length_fill_context(settings, req);
         let mut fill_i = 0u32;
+        let mut sentence_fills = 0u32;
         while fill_i < MAX_FILLS {
             if cancel.load(Ordering::Relaxed) {
                 break;
@@ -2141,7 +2754,10 @@ pub async fn run_writing(
             let have = text.chars().count();
             let need = min_chars.saturating_sub(have);
             let need_length = have < min_chars;
-            let need_sentence = continuity::prose_incomplete(&text);
+            // 半句补写最多两次，避免模型每次都在 max_tokens 处截断时把正文刷到几倍长。
+            let need_sentence = sentence_fills < 2
+                && have < hard_cap
+                && continuity::prose_incomplete(&text);
             // 软上限后不再为章纲扩写，避免冲到旧 8000 帽
             let need_outline = outline_run
                 && !need_length
@@ -2170,6 +2786,9 @@ pub async fn run_writing(
                 break;
             }
             fill_i += 1;
+            if mode == "sentence" {
+                sentence_fills += 1;
+            }
             eprintln!(
                 "[writing] completeness-fill {fill_i}/{MAX_FILLS} mode={mode} have={have} min={min_chars} soft={soft_max}"
             );
@@ -2551,7 +3170,8 @@ fn resolve_fallback_model(
 #[cfg(test)]
 mod tests {
     use super::{
-        format_known_tropes_compact, outline_continue_max_tokens, outline_split_max_tokens,
+        extract_volume_constraints, format_known_tropes_compact, outline_continue_max_tokens,
+        outline_split_max_tokens, render_template, trim_user_prompt_to_budget, WritingTask,
     };
     use crate::project::LoreEntry;
 
@@ -2568,6 +3188,131 @@ mod tests {
             unique: false,
             updated_at: String::new(),
         }
+    }
+
+    #[test]
+    fn longform_tasks_parse() {
+        assert_eq!(
+            WritingTask::from_str_loose("plan_volume").unwrap(),
+            WritingTask::PlanVolume
+        );
+        assert_eq!(
+            WritingTask::from_str_loose("plan_arc").unwrap(),
+            WritingTask::PlanArc
+        );
+        assert_eq!(
+            WritingTask::from_str_loose("chapter_contract").unwrap(),
+            WritingTask::ChapterContract
+        );
+        assert_eq!(
+            WritingTask::from_str_loose("state_extract").unwrap(),
+            WritingTask::StateExtract
+        );
+        assert_eq!(
+            WritingTask::from_str_loose("quality_audit").unwrap(),
+            WritingTask::QualityAudit
+        );
+        assert_eq!(
+            WritingTask::from_str_loose("quality_repair").unwrap(),
+            WritingTask::QualityRepair
+        );
+        assert!(WritingTask::PlanVolume.is_analysis());
+        assert!(WritingTask::QualityAudit.is_analysis());
+        assert!(WritingTask::QualityRepair.is_analysis());
+    }
+
+    #[test]
+    fn longform_prompt_variables_are_covered() {
+        let map: Vec<(&str, &str)> = vec![
+            ("book_outline", "大纲"),
+            ("volume_index", "1"),
+            ("target_chapters", "100"),
+            ("word_target", "3000"),
+            ("genre", "玄幻"),
+            ("style", "紧凑"),
+            ("previous_volumes", "（无）"),
+            ("volume_json", "{}"),
+            ("previous_summary", "（无）"),
+            ("chapter_index", "1"),
+            ("pacing_plan", "常规推进"),
+            ("volume_summary", "{}"),
+            ("volume_constraints", "本卷战力上限：炼气"),
+            ("arc_summary", "{}"),
+            ("previous_chapter", "（无）"),
+            ("state_snapshot", "（无）"),
+            ("must_do", "（无）"),
+            ("must_not", "（无）"),
+            ("canon", "（无）"),
+            ("instruction", "（无）"),
+            ("contract", "{}"),
+            ("chapter_text", "正文"),
+            ("state_delta", "{}"),
+            ("known_entities", "（无）"),
+            ("previous_state", "（无）"),
+            ("chapter_no", "1"),
+        ];
+        for tpl in [
+            include_str!("../../prompts/plan_volume.md"),
+            include_str!("../../prompts/plan_arc.md"),
+            include_str!("../../prompts/chapter_contract.md"),
+            include_str!("../../prompts/state_extract.md"),
+            include_str!("../../prompts/quality_audit.md"),
+        ] {
+            let out = render_template(tpl, &map);
+            assert!(!out.contains("{{"), "unresolved variable in longform prompt: {out}");
+        }
+    }
+
+    #[test]
+    fn context_budget_keeps_hard_sections() {
+        let prompt = format!(
+            "相关设定：\n{}\n勾选情节与喜好（须兑现过程；空则忽略）：\n（无）\n勾选文风（须体现在叙述与对白；空则忽略）：\n（无）\n角色人称锁（不可违背）：\n她是她\n本章大纲：\n必须赢\n用户指令：\n保持紧凑\n",
+            "设定".repeat(4000)
+        );
+        let (out, report) = trim_user_prompt_to_budget(&prompt, 200, &WritingTask::Continue);
+        assert!(out.contains("必须赢"), "{out}");
+        assert!(out.contains("她是她"), "{out}");
+        assert!(out.contains("保持紧凑"), "{out}");
+        assert!(!out.contains("…(上下文已截断)"), "{out}");
+        assert!(report.trimmed.iter().any(|s| s.contains("相关设定")), "{report:?}");
+    }
+
+    #[test]
+    fn context_budget_order_independent_for_cache_prompt() {
+        // 缓存友好模板里“相关设定”在“角色人称锁/本章大纲”之后，裁剪不能越过它们。
+        let prompt = format!(
+            "角色人称锁（不可违背）：\n她是她\n本章大纲：\n必须赢\n相关设定：\n{}\n用户指令：\n保持紧凑\n",
+            "设定".repeat(4000)
+        );
+        let (out, _) = trim_user_prompt_to_budget(&prompt, 120, &WritingTask::Continue);
+        assert!(out.contains("她是她"), "{out}");
+        assert!(out.contains("必须赢"), "{out}");
+        assert!(out.contains("保持紧凑"), "{out}");
+    }
+
+    #[test]
+    fn context_budget_does_not_cut_hard_only_prompt() {
+        let hard = "本章焦点：\nPOV: 林凡\n角色人称锁（不可违背）：\n她\n本章大纲：\n必须赢\n用户指令：\n保持紧凑\n";
+        let (out, report) = trim_user_prompt_to_budget(hard, 5, &WritingTask::Continue);
+        assert_eq!(out, hard);
+        assert!(report.over_budget);
+    }
+
+    #[test]
+    fn volume_constraints_extracts_plan_fields() {
+        let plan = serde_json::json!({
+            "volume": {
+                "antagonist": "王虎",
+                "map": "外门",
+                "power_ceiling": "炼气七层",
+                "arc_goals": ["保住资格", "查出内鬼"]
+            }
+        });
+        let text = extract_volume_constraints(&plan);
+        assert!(text.contains("王虎"), "{text}");
+        assert!(text.contains("外门"), "{text}");
+        assert!(text.contains("炼气七层"), "{text}");
+        assert!(text.contains("查出内鬼"), "{text}");
     }
 
     #[test]

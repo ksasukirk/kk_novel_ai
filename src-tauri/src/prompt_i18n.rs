@@ -1,5 +1,13 @@
 //! 写作 prompt 按 AppSettings.writing_locale 选择
 //! 代码路径: kk_novel_ai/src-tauri/src/prompt_i18n.rs
+//!
+//! 运行时优先读取用户覆盖：`{app_data}/prompts/{locale}/{name}.md`
+//! 覆盖文件缺失或为空时回退到编译期内置模板。
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 /// 当前写作语言：`zh-CN` | `en` | `ja`
 pub fn writing_locale() -> String {
@@ -20,11 +28,74 @@ fn prompt_locale_for(name: &str) -> String {
     }
 }
 
-/// 按 writing_locale 取编译期嵌入的 prompt。根目录 `prompts/*.md` 为 zh-CN 回退。
-/// `novel_search.md` 跟界面语言（ui_locale），理由要和作品页一致。
+struct CacheEntry {
+    mtime: Option<SystemTime>,
+    text: &'static str,
+}
+
+static CACHE: OnceLock<Mutex<HashMap<String, CacheEntry>>> = OnceLock::new();
+
+fn cache() -> &'static Mutex<HashMap<String, CacheEntry>> {
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn override_path(name: &str, locale: &str) -> Option<PathBuf> {
+    crate::paths::prompts_dir()
+        .ok()
+        .map(|dir| dir.join(locale).join(name))
+}
+
+/// 按 writing_locale 取实际生效的 prompt（用户覆盖优先）。
 pub fn prompt(name: &str) -> &'static str {
     let loc = prompt_locale_for(name);
-    match (loc.as_str(), name) {
+    prompt_in_locale(name, &loc)
+}
+
+/// 指定语言的 prompt（用户覆盖优先）。
+pub fn prompt_in_locale(name: &str, locale: &str) -> &'static str {
+    let loc = crate::settings::AppSettings::normalize_locale_code(locale);
+    let Some(path) = override_path(name, &loc) else {
+        return builtin_prompt_in_locale(name, &loc);
+    };
+    let key = format!("{loc}/{name}");
+    let mtime = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok());
+    if mtime.is_none() {
+        cache().lock().ok().map(|mut c| c.remove(&key));
+        return builtin_prompt_in_locale(name, &loc);
+    }
+    if let Ok(guard) = cache().lock() {
+        if let Some(entry) = guard.get(&key) {
+            if entry.mtime == mtime {
+                return entry.text;
+            }
+        }
+    }
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) if !text.trim().is_empty() => {
+            let leaked: &'static str = Box::leak(text.into_boxed_str());
+            leaked
+        }
+        _ => builtin_prompt_in_locale(name, &loc),
+    };
+    if let Ok(mut guard) = cache().lock() {
+        guard.insert(key, CacheEntry { mtime, text });
+    }
+    text
+}
+
+/// 保存/重置覆盖文件后调用，确保下一次立即读到新内容。
+pub fn invalidate_override(name: &str, locale: &str) {
+    let loc = crate::settings::AppSettings::normalize_locale_code(locale);
+    if let Ok(mut guard) = cache().lock() {
+        guard.remove(&format!("{loc}/{name}"));
+    }
+}
+
+/// 编译期内置模板（不读磁盘）。
+pub(crate) fn builtin_prompt_in_locale(name: &str, loc: &str) -> &'static str {
+    match (loc, name) {
         ("en", "continue_chapter.md") => include_str!("../prompts/en/continue_chapter.md"),
         ("ja", "continue_chapter.md") => include_str!("../prompts/ja/continue_chapter.md"),
         (_, "continue_chapter.md") => include_str!("../prompts/continue_chapter.md"),
@@ -137,30 +208,24 @@ pub fn prompt(name: &str) -> &'static str {
         ("ja", "body_translate.md") => include_str!("../prompts/ja/body_translate.md"),
         (_, "body_translate.md") => include_str!("../prompts/body_translate.md"),
 
+        // 长篇生成任务（先提供中文，其它语言回退中文）
+        (_, "plan_volume.md") => include_str!("../prompts/plan_volume.md"),
+        (_, "plan_arc.md") => include_str!("../prompts/plan_arc.md"),
+        (_, "chapter_contract.md") => include_str!("../prompts/chapter_contract.md"),
+        (_, "state_extract.md") => include_str!("../prompts/state_extract.md"),
+        (_, "quality_audit.md") => include_str!("../prompts/quality_audit.md"),
+        (_, "repair_chapter.md") => include_str!("../prompts/repair_chapter.md"),
+
         _ => "",
     }
 }
 
 /// 标题翻译 prompt 跟目标语，不跟 writing_locale。
 pub fn title_translate_prompt(locale: &str) -> &'static str {
-    let loc = crate::settings::AppSettings::normalize_locale_code(locale);
-    prompt_in_locale("title_translate.md", &loc)
-}
-
-fn prompt_in_locale(name: &str, loc: &str) -> &'static str {
-    match (loc, name) {
-        ("en", "title_translate.md") => include_str!("../prompts/en/title_translate.md"),
-        ("ja", "title_translate.md") => include_str!("../prompts/ja/title_translate.md"),
-        (_, "title_translate.md") => include_str!("../prompts/title_translate.md"),
-        ("en", "body_translate.md") => include_str!("../prompts/en/body_translate.md"),
-        ("ja", "body_translate.md") => include_str!("../prompts/ja/body_translate.md"),
-        (_, "body_translate.md") => include_str!("../prompts/body_translate.md"),
-        _ => prompt(name),
-    }
+    prompt_in_locale("title_translate.md", locale)
 }
 
 /// 正文翻译 prompt 跟目标语。
 pub fn body_translate_prompt(locale: &str) -> &'static str {
-    let loc = crate::settings::AppSettings::normalize_locale_code(locale);
-    prompt_in_locale("body_translate.md", &loc)
+    prompt_in_locale("body_translate.md", locale)
 }

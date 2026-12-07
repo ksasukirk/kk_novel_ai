@@ -10,6 +10,7 @@ Hard rules:
 - **Be faithful to the book outline**: do not change theme, lead relationships, core conflict, or ending direction; do not insert main-plot points that are not in the outline
 - **Improvise exception**: if the book outline says to improvise from selected tropes/kinks, or the outline is nearly empty while "Selected tropes/kinks" below is not empty, invent characters, scenes, and conflicts around those tropes/kinks for an opening split; still keep chapter continuity and consistent person/gender
 - **Allowed**: split outline plot points across multiple chapters, expand one outline sentence into "conflict / advance / hook" wording, and fill must_do (must come from information already in the outline; when improvising, from selected tropes/kinks)
+- **No new entities**: every person, animal, object, location, or event named in title / summary / must_do must be traceable to the book outline; if it is not there, it is invented and must not be written
 - **Forbidden**: start a new story, change character design, change the main scene line, or let related lore / memory override the user's outline intent (under the improvise exception, selected tropes/kinks take highest priority)
 - **Chapter-to-chapter continuity**: chapter N+1's opening state must pick up chapter N's summary ending hook (time / place / relations); chapters must not read like unrelated short stories
 - **Person / gender**: when the outline specifies a girl / young woman, chapter outlines and titles must not write her as a male cousin / boy; character gender stays consistent across chapters
@@ -21,11 +22,11 @@ Hard rules:
   - **Must split completely from chapter 1**; titles start at "Chapter 1" or the story's first stretch; do not jump to chapter 2 because of empty placeholder chapters
   - Chapter count should follow the outline's natural segments: when the outline already says "Chapter N" or uses numbered points, prefer one chapter per segment; only merge / split reasonably when it is not already chaptered
   - If "existing chapter titles" is (none), you may resplit the whole book; do not assume chapter 1 is already written
-  - When the outline is only one or two sentences and not chaptered: split 2–4 chapters from **actions / conflicts already in those sentences**, as an **opening arc**, not a finished short story; do not invent main-line segments the outline never stated, such as "afterward addiction / secret loop / unknown consequence", just to force a three-act shape
+  - When the outline is only one or two sentences and not chaptered: first count the **distinct actions / time-place beats actually named**. One continuous action = 1 chapter; 2–3 clearly distinct beats = at most one chapter per beat, and **never more chapters than beats**. Do not invent creatures, characters, props, locations, or consequences that are not in the outline just to fill chapters, and do not add "afterward addiction / secret loop / unknown consequence". The ending hook may only stop at the unresolved state of an action already present. Treat it as an opening arc, not a finished short story
   - If a sentence is a "wants to become…" wish: the last chapter only writes up to the hook of the wish being spoken or heard; **do not** fulfill the wish already at the split-chapter stage
   - Each chapter summary must state the **time lock** (before the meal / during the meal / after the meal / next day) and the **place**; character relations (whose child is whose) must not be swapped across chapters
 - At least 1 chapter, at most 30
-- Chapter fields: title, summary (this chapter's conflict / advance / hook, must be traceable to the outline or existing chapter direction), must_do (this chapter's must-dos, may be empty), must_not (this chapter's bans; must include time rewind and kinship swap)
+- Chapter fields: title, summary (this chapter's conflict / advance / hook, must be traceable to the outline or existing chapter direction), must_do (this chapter's must-dos; only restate actions already in the outline; may be empty), must_not (**chapter-specific bans only**; global time / kinship continuity rules are injected separately by the system and must not be repeated)
 - Must cover the book outline's main plot points and ending hook (full); for append, cover the next reasonable batch of plot points
 - Do not split too finely (the same scene cluster should not become many chapters); do not mash the whole book into one chapter
 - **Day / chapter segments win**: if the outline already uses "Day N / Chapter N / blank-line segments", keep one chapter per segment even when place and play are similar; do not merge them
@@ -48,8 +49,8 @@ Output format (must be valid JSON):
     {
       "title": "Chapter 1 concrete event name",
       "summary": "this chapter's conflict / scene advance / ending hook; state time (before / during / after the meal) and place",
-      "must_do": "this chapter's must-dos or empty string",
-      "must_not": "do not rewind meals / outings already finished in the previous chapter; do not change kinship terms"
+      "must_do": "this chapter's must-dos (only actions already in the outline); empty string if none",
+      "must_not": "chapter-specific bans only; empty string if none"
     }
   ]
 }

@@ -8,7 +8,7 @@ import { cancelAllGenerations, cancelJob, runWriting } from "./llmClient.js";
 import { invoke } from "./tauri.js";
 import { pushAiUndo } from "./aiUndo.js";
 import { isBackgroundAnalysisTask } from "../utils/writingTasks.js";
-import { saveChapter, applyBranchDoc, syncBranchDocFromEditor, loadChapter } from "./projectClient.js";
+import { saveChapter, applyBranchDoc, syncBranchDocFromEditor, loadChapter, updateChapterMeta } from "./projectClient.js";
 import {
   contentFromBlocks,
   createGenBlock,
@@ -449,12 +449,39 @@ function applyDocAndProject(doc) {
 }
 
 /**
+ * 手动续写写入正文后，把仍为 pending 的章改为 draft。
+ * 否则目录会一直显示「待写」，用户再点续写就会在旧正文后追加一遍。
+ * @param {string} task
+ */
+async function markPendingChapterAsDraft(task) {
+  if (task !== "continue") return;
+  const id = appState.chapterId;
+  if (!id) return;
+  const ch = ((appState.project && appState.project.chapters) || []).find(
+    (c) => c.id === id
+  );
+  if (!ch) return;
+  const st = String(ch.status || "").trim();
+  if (st && st !== "pending") return;
+  try {
+    await updateChapterMeta(id, { patch: { status: "draft" } });
+  } catch {
+    /* 状态同步失败不影响正文写入 */
+  }
+}
+
+/**
  * 将预览写入正文（默认自动调用）
  * @param {object} [jobOrNull] 指定 job；不传则用全局预览（兼容）
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
 export async function acceptDraft(jobOrNull = null) {
-  return enqueueAccept(() => acceptDraftInner(jobOrNull));
+  const res = await enqueueAccept(() => acceptDraftInner(jobOrNull));
+  if (res && res.ok) {
+    const task = (jobOrNull && jobOrNull.draftTask) || appState.draftTask || "";
+    await markPendingChapterAsDraft(task);
+  }
+  return res;
 }
 
 async function acceptDraftInner(jobOrNull) {

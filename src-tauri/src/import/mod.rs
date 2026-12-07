@@ -1335,6 +1335,9 @@ pub async fn distill_range(
             split_mode: None,
             selected_trope_ids: None,
             known_tropes_snapshot: None,
+            volume_index: None,
+            target_chapters: None,
+            plan_json: None,
         };
         let sync_patch = match writing::run_writing(&client, &settings, &sync_req, None, |_| {}).await
         {

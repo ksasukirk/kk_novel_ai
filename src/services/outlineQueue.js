@@ -13,6 +13,7 @@ import {
   applyBranchDoc,
   getMemory,
   peekChapterBlocks,
+  peekChapterRead,
 } from "./projectClient.js";
 import {
   bodyHasSubstantialProse,
@@ -27,7 +28,6 @@ import {
 } from "../stores/genJobs.js";
 import { createPlainBlock } from "../utils/genBlock.js";
 import { migrateBlocksToBranchDoc } from "../utils/branchModel.js";
-import { isChapterBodyEmpty } from "../utils/chapterStatus.js";
 import { continuityWriteHint } from "../utils/outlineContinuity.js";
 import { isCancelledMsg, t, tLocale } from "../i18n/index.js";
 
@@ -161,32 +161,30 @@ export function resolveMaxSectionsPerChapter() {
 function wrapChapterInstruction(chapter, userInstr) {
   const user = String(userInstr || "").trim();
   const title = String(chapter.title || "").trim();
-  const summary = String(chapter.summary || "").trim();
+  // 章纲与必达项由后端从 chapter summary / must_do 注入；这里只下「整章按纲写完」的指令，
+  // 避免同一份章纲在 instruction、本章大纲、本章焦点、方向锚点里重复四遍。
   const parts = [
     writingT("outlineQ.instrWrap", { title }),
     writingT("outlineQ.instrCover"),
     continuityWriteHint(),
   ];
-  if (summary) {
-    parts.push(writingT("outlineQ.chOutline", { summary }));
-  }
   if (user) {
     parts.push(writingT("outlineQ.userTweak", { user }));
   }
   return parts.join("\n");
 }
 
-function chapterHasSubstantialBody(chapter) {
-  if (!chapter || appState.chapterId !== chapter.id) return false;
-  const title = chapter.title || "";
-  if (isChapterBodyEmpty(appState.chapterContent, title)) return false;
-  return bodyHasSubstantialProse(appState.chapterContent, 80);
-}
-
 async function chapterDiskHasBody(chapterId) {
   const blocks = await peekChapterBlocks(chapterId);
   const raw = (blocks || []).map((b) => String(b.text || "")).join("");
-  return bodyHasSubstantialProse(raw, 80);
+  if (bodyHasSubstantialProse(raw, 80)) return true;
+  // 旧数据可能只有 content、没有 blocks：再读一次正文兜底，避免误清空。
+  try {
+    const r = await peekChapterRead(chapterId);
+    return bodyHasSubstantialProse((r && r.content) || "", 80);
+  } catch {
+    return false;
+  }
 }
 
 async function chapterHasWrittenSnapshot(chapterId) {
@@ -290,7 +288,9 @@ async function runChapterOutlineQueue(chapterId, userInstr) {
   throwIfCancelled();
   if (appState.dirty) await saveChapter();
 
-  const skipRewrite = chapterHasSubstantialBody(chapter);
+  // 必须看磁盘而不是只看「当前打开的章」：队列会切章，切走后内存判断会失真，
+  // 导致已有正文的章被当成空章清空重写（正文翻倍 / 两次结尾）。
+  const skipRewrite = await chapterDiskHasBody(chapter.id);
 
   if (!skipRewrite) {
     outlineQueueState.phase = "writing";
@@ -384,6 +384,12 @@ async function runChapterOutlineQueue(chapterId, userInstr) {
       );
     }
   }
+
+  // 正文已落盘就立刻从 pending 改成 draft：即使后续总结失败，目录也不会
+  // 继续把「已有正文的章」显示成待写，避免用户再点一次续写造成正文追加两遍。
+  await updateChapterMeta(chapter.id, {
+    patch: { status: "draft" },
+  });
 
   if (!(await chapterHasWrittenSnapshot(chapter.id))) {
     await runChapterWrittenSummary(chapter);

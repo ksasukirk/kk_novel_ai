@@ -8,7 +8,10 @@ import { appState } from "../stores/appState.js";
 import { aiPanelForm, instrCaret, activeStepId, createInstructionStep, insertInstructionText } from "../stores/aiPanelState.js";
 import { runWriting } from "../services/llmClient.js";
 import { withBranchContext } from "../services/draftAccept.js";
-import { saveChapter, updateChapterMeta } from "../services/projectClient.js";
+import { saveChapter, updateChapterMeta, applyBranchDoc } from "../services/projectClient.js";
+import { createPlainBlock } from "../utils/genBlock.js";
+import { migrateBlocksToBranchDoc } from "../utils/branchModel.js";
+import { isChapterBodyEmpty } from "../utils/chapterStatus.js";
 import { refreshTropeIndex } from "../services/tropeIndex.js";
 import { toggleTropeSelection } from "../services/tropeSelect.js";
 import { undoLastAi } from "../services/aiUndo.js";
@@ -602,11 +605,34 @@ async function onWriteOutlineToChapter() {
     return;
   }
   try {
+    const ch = currentChapter.value;
+    const bodyEmpty = isChapterBodyEmpty(
+      appState.chapterContent,
+      (ch && ch.title) || ""
+    );
+    let rewriteBody = false;
+    if (!bodyEmpty) {
+      const n = [...String(appState.chapterContent || "")].length;
+      rewriteBody = await appConfirm(t("ai.newOutlineRewriteQ", { n }), {
+        title: t("ai.newOutlineRewriteTitle"),
+        confirmText: t("ai.newOutlineRewriteConfirm"),
+        cancelText: t("ai.newOutlineKeep"),
+      });
+    }
+    if (rewriteBody) {
+      const empty = [createPlainBlock("")];
+      applyBranchDoc(migrateBlocksToBranchDoc(empty));
+      await saveChapter();
+    }
     await updateChapterMeta(appState.chapterId, {
       summary: text,
-      status: "pending",
+      // 旧正文还在时不能标回 pending，否则目录会显示「待写」，用户再续写就会
+      // 在旧结尾后追加一段，形成两个结尾。
+      status: rewriteBody || bodyEmpty ? "pending" : "draft",
     });
-    syncMsg.value = t("ai.wroteChapterOutline");
+    syncMsg.value = rewriteBody
+      ? t("ai.newOutlineRewritten")
+      : t("ai.wroteChapterOutline");
     appState.previewText = "";
   } catch (e) {
     error.value = String(e.message || e);

@@ -18,8 +18,10 @@ mod image;
 mod ipc;
 mod kb;
 mod llm;
+mod longform;
 mod paths;
 mod prompt_i18n;
+mod prompt_store;
 mod project;
 mod project_genlog;
 mod rag;
@@ -65,6 +67,42 @@ pub fn run() {
             commands::ping,
             commands::settings_get,
             commands::settings_save,
+            commands::prompts_list,
+            commands::prompt_get,
+            commands::prompt_save,
+            commands::prompt_reset,
+            commands::longform_config_get,
+            commands::longform_config_save,
+            commands::longform_progress,
+            commands::longform_contract_get,
+            commands::longform_contract_save,
+            commands::longform_contract_list,
+            commands::longform_plan_save,
+            commands::longform_plan_get,
+            commands::longform_plan_list,
+            commands::longform_entity_upsert,
+            commands::longform_entity_list,
+            commands::longform_event_append,
+            commands::longform_event_list,
+            commands::longform_thread_upsert,
+            commands::longform_thread_list,
+            commands::longform_knowledge_upsert,
+            commands::longform_knowledge_list,
+            commands::longform_snapshot_save,
+            commands::longform_snapshot_get,
+            commands::longform_state_summary,
+            commands::longform_chapter_state_clear,
+            commands::longform_state_backup_save,
+            commands::longform_state_backup_get,
+            commands::longform_rollback_to,
+            commands::longform_volume_cost_get,
+            commands::longform_volume_cost_add,
+            commands::longform_audit_text,
+            commands::longform_quality_save,
+            commands::longform_quality_get,
+            commands::longform_pacing_audit,
+            commands::longform_metrics,
+            commands::longform_probe,
             commands::llm_health,
             commands::llm_list_models,
             commands::llm_chat,

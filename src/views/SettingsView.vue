@@ -528,6 +528,18 @@ async function onRebuildRag() {
       {{ $t("settings.autoSave") }}
     </p>
 
+    <h2 class="panel-sub">{{ $t("settings.promptsTitle") }}</h2>
+    <p class="muted">{{ $t("settings.promptsHint") }}</p>
+    <div class="actions">
+      <button
+        type="button"
+        class="app-btn app-btn-primary"
+        @click="appState.activeNav = 'prompts'"
+      >
+        {{ $t("settings.openPrompts") }}
+      </button>
+    </div>
+
     <h2 class="panel-sub">{{ $t("locale.ui") }} / {{ $t("locale.writing") }}</h2>
     <p class="muted">{{ $t("locale.uiHint") }} {{ $t("locale.writingHint") }}</p>
     <div class="grid2">

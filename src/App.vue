@@ -19,10 +19,12 @@ import ProjectHome from "./views/ProjectHome.vue";
 import KnowledgeHome from "./views/KnowledgeHome.vue";
 import EditorView from "./views/EditorView.vue";
 import OutlineView from "./views/OutlineView.vue";
+import LongformView from "./views/LongformView.vue";
 import LoreView from "./views/LoreView.vue";
 import CharacterRosterView from "./views/CharacterRosterView.vue";
 import TropeLibraryView from "./views/TropeLibraryView.vue";
 import SettingsView from "./views/SettingsView.vue";
+import PromptsView from "./views/PromptsView.vue";
 import GenLogView from "./views/GenLogView.vue";
 import UsageAnalyticsView from "./views/UsageAnalyticsView.vue";
 import StoryView from "./views/StoryView.vue";
@@ -61,12 +63,14 @@ const sidebarTabIds = [
   "tropes",
   "story",
   "outline",
+  "longform",
   "editor",
   "chat",
   "lore",
   "analytics",
   "log",
   "settings",
+  "prompts",
 ];
 const bottomPrimaryIds = ["project", "editor", "chat", "outline", "story"];
 
@@ -79,13 +83,14 @@ const bottomPrimary = computed(() => {
   return bottomPrimaryIds.map((id) => ({ id, label: t(`nav.${id}`) }));
 });
 
-const moreTabIds = new Set(["knowledge", "characters", "tropes", "lore", "analytics", "log", "settings"]);
+const moreTabIds = new Set(["knowledge", "characters", "tropes", "lore", "analytics", "log", "settings", "prompts", "longform"]);
 
 const navViews = {
   project: ProjectHome,
   knowledge: KnowledgeHome,
   story: StoryView,
   outline: OutlineView,
+  longform: LongformView,
   editor: EditorView,
   chat: ChatView,
   characters: CharacterRosterView,
@@ -94,6 +99,7 @@ const navViews = {
   analytics: UsageAnalyticsView,
   log: GenLogView,
   settings: SettingsView,
+  prompts: PromptsView,
 };
 
 const navComponent = computed(() => navViews[appState.activeNav] || ProjectHome);
@@ -130,14 +136,14 @@ const sidebarMenuTitle = computed(() => sidebarToggleTitle(effectiveSidebarMode.
 
 function setActiveNav(tab) {
   // 角色定义 / 设定：全局仓，不强制先开写作工程
-  if (tab.id === "lore" || tab.id === "characters" || tab.id === "tropes" || tab.id === "chat") {
+  if (tab.id === "lore" || tab.id === "characters" || tab.id === "tropes" || tab.id === "chat" || tab.id === "prompts") {
     appState.activeNav = tab.id;
     if (mobileUx.value) sidebarDrawerOpen.value = false;
     return;
   }
   // 离开知识库、进入写作相关页时，恢复写作作品；没有写作快照则留在知识库页
   if (tab.id !== "knowledge" && isKbProject(appState.project)) {
-    if (["project", "editor", "outline", "story"].includes(tab.id)) {
+    if (["project", "editor", "outline", "story", "longform"].includes(tab.id)) {
       const ok = restoreWritingSnapshot();
       if (!ok && tab.id !== "project") {
         appState.statusMessage = t("app.kbNeedWriting");

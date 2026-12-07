@@ -254,23 +254,63 @@ pub fn meal_time_lock(prev_bridge: &str) -> String {
     rules.join("\n")
 }
 
-/// 乐乐出场时的口吻与穿着锁（成年；讨厌但接受；禁止直球）。
-pub fn lele_voice_lock(blob: &str) -> String {
-    if !blob.contains("乐乐") {
-        return String::new();
+/// 角色口吻 / 行为锁：只从本项目设定卡读取，代码里不内置任何具体角色名或剧情。
+/// 优先读 attrs（口吻 / 语气 / 态度 / 性格 / 穿着 / 禁忌 / 关系 / 身份），
+/// 没有结构化字段时，取 content 中以这些词开头的短句。
+/// 这样同一角色名在不同作品里不会互相污染。
+pub fn character_voice_lock(lore: &[&LoreEntry], blob: &str) -> String {
+    const KEYS: &[&str] = &[
+        "口吻", "语气", "说话", "台词", "态度", "性格", "穿着", "习惯", "禁忌", "关系", "身份",
+    ];
+    let mut lines: Vec<String> = Vec::new();
+    for e in lore {
+        let kind = e.kind.as_str();
+        if !(kind.is_empty() || kind == "character") {
+            continue;
+        }
+        let title = e.title.trim();
+        if title.chars().count() < 2 {
+            continue;
+        }
+        // 挂接库标题形如「[书名] 乐乐」：匹配和展示都用短名，避免整卡漏注入
+        let short = title.rsplit(']').next().unwrap_or(title).trim();
+        let name = if short.is_empty() { title } else { short };
+        if !blob.contains(title) && !blob.contains(name) {
+            continue;
+        }
+        let mut bits: Vec<String> = Vec::new();
+        for key in KEYS {
+            if let Some(v) = e.attrs.get(*key) {
+                let v = v.trim();
+                if !v.is_empty() {
+                    bits.push(format!("{key}：{v}"));
+                }
+            }
+        }
+        if bits.is_empty() {
+            for line in e.content.lines() {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                if KEYS.iter().any(|k| line.starts_with(*k)) {
+                    bits.push(line.chars().take(80).collect());
+                }
+            }
+        }
+        if bits.is_empty() {
+            continue;
+        }
+        let joined: String = bits.join("；").chars().take(220).collect();
+        lines.push(format!(
+            "角色锁（{name}）：{joined}。以上仅来自本项目设定卡；禁止套用其它作品的角色设定、口头禅与穿着。"
+        ));
     }
-    [
-        "乐乐锁（不可违背）：乐乐是kk的成年表妹。对kk态度是讨厌但接受——嘴上嫌麻烦、别扭、爱损，行为上留下、不真推开。",
-        "对白含蓄拐弯，禁止她直球说「我喜欢你」、禁止满口黄腔求色；内心可以乱，嘴上要把话咽回去或说半句。",
-        "禁止写成单纯娇羞深情小作精，也禁止写成决裂仇视。",
-        "穿着：默认超短裙、裙下真空，用弯腰/落座/风吹带出，禁止每段复读设定口号。",
-        "憋尿：可用小腹发紧、夹腿等行为带出，禁止每段机械催「来接」。",
-        "女体：禁止给乐乐写阴茎/射精。",
-    ]
-    .join("\n")
+    lines.join("\n")
 }
 
-/// 亲属称谓：禁止把表哥表妹的父母对调。
+/// 亲属称谓：禁止把表哥表妹的父母对调。只依据本项目设定卡里明确写出的亲属信息，
+/// 不再对具体角色名（如「乐乐」「二舅」）做特判。
 pub fn kinship_lock(lore: &[&LoreEntry], blob: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     for e in lore {
@@ -286,14 +326,14 @@ pub fn kinship_lock(lore: &[&LoreEntry], blob: &str) -> String {
         if c.contains("二舅") || c.contains("姨妈") || c.contains("表妹") || c.contains("表哥")
         {
             lines.push(format!(
-                "亲属锁：{t} 的身份以设定卡为准（{snippet}）。禁止把「谁是谁家的孩子」对调，禁止把表妹写成二舅家闺女若设定写明另门。",
+                "亲属锁：{t} 的身份以设定卡为准（{snippet}）。禁止把「谁是谁家的孩子」对调。",
                 snippet = c.chars().take(48).collect::<String>()
             ));
         }
     }
-    if blob.contains("二舅家的孩子") && blob.contains("表妹") {
+    if lines.is_empty() && (blob.contains("表妹") || blob.contains("表哥")) {
         lines.push(
-            "亲属锁：若上章写明 kk 是二舅家的孩子，则乐乐不得写成同一门的闺女；须是另一门（如姨妈家）的表妹。"
+            "亲属锁：谁是谁家的孩子、表哥表妹属哪一门，以角色设定卡与上章摘要为准，禁止前后章对调。"
                 .into(),
         );
     }
@@ -303,6 +343,7 @@ pub fn kinship_lock(lore: &[&LoreEntry], blob: &str) -> String {
 pub fn append_continuity_locks(
     gender_lock: &str,
     book_outline: &str,
+    chapter_context: &str,
     lore: &[&LoreEntry],
     prev_bridge: &str,
 ) -> String {
@@ -311,7 +352,7 @@ pub fn append_continuity_locks(
     if !g.is_empty() && g != "（无）" {
         parts.push(g.to_string());
     }
-    let blob = format!("{book_outline}\n{prev_bridge}");
+    let blob = format!("{book_outline}\n{chapter_context}\n{prev_bridge}");
     let meal = meal_time_lock(prev_bridge);
     if !meal.is_empty() {
         parts.push(meal);
@@ -320,9 +361,9 @@ pub fn append_continuity_locks(
     if !kin.is_empty() {
         parts.push(kin);
     }
-    let lele = lele_voice_lock(&format!("{blob}\n{}", lore.iter().map(|e| e.title.as_str()).collect::<Vec<_>>().join(" ")));
-    if !lele.is_empty() {
-        parts.push(lele);
+    let voice = character_voice_lock(lore, &blob);
+    if !voice.is_empty() {
+        parts.push(voice);
     }
     parts.push(
         "跨章禁止回拨：上章已发生的用餐、入睡、出行、表白进度，本章不得写成尚未发生；地点与在场人物须接上章收束。"
@@ -371,6 +412,25 @@ pub fn force_include_named_lore<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::LoreEntry;
+
+    fn test_lore(title: &str, content: &str, attrs: &[(&str, &str)]) -> LoreEntry {
+        LoreEntry {
+            id: format!("id-{title}"),
+            kind: "character".into(),
+            title: title.into(),
+            content: content.into(),
+            keywords: Vec::new(),
+            links: Vec::new(),
+            attrs: attrs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect(),
+            sources: Vec::new(),
+            unique: false,
+            updated_at: String::new(),
+        }
+    }
 
     #[test]
     fn tail_snaps_to_sentence() {
@@ -446,8 +506,41 @@ mod tests {
     }
 
     #[test]
-    fn lele_lock_only_when_named() {
-        assert!(lele_voice_lock("娜娜在场").is_empty());
-        assert!(lele_voice_lock("乐乐想成为").contains("讨厌但接受"));
+    fn voice_lock_is_data_driven() {
+        let plain = test_lore("乐乐", "表妹", &[]);
+        assert!(character_voice_lock(&[&plain], "乐乐在操场").is_empty());
+
+        let card = test_lore(
+            "乐乐",
+            "",
+            &[("口吻", "嘴硬心软，说话拐弯"), ("穿着", "校服短裙")],
+        );
+        let out = character_voice_lock(&[&card], "乐乐在操场");
+        assert!(out.contains("嘴硬心软"), "{out}");
+        assert!(out.contains("校服短裙"), "{out}");
+        assert!(!out.contains("成年表妹"), "must not inject builtin persona: {out}");
+    }
+
+    #[test]
+    fn continue_prompts_have_no_builtin_character_persona() {
+        for p in [
+            include_str!("../../prompts/continue_chapter.md"),
+            include_str!("../../prompts/continue_chapter_cache.md"),
+            include_str!("../../prompts/en/continue_chapter.md"),
+            include_str!("../../prompts/en/continue_chapter_cache.md"),
+            include_str!("../../prompts/ja/continue_chapter.md"),
+            include_str!("../../prompts/ja/continue_chapter_cache.md"),
+        ] {
+            assert!(!p.contains("乐乐"), "built-in persona leaked into prompt");
+            assert!(!p.contains("成年表妹"), "built-in persona leaked into prompt");
+        }
+    }
+
+    #[test]
+    fn kinship_lock_has_no_builtin_character_names() {
+        let out = kinship_lock(&[], "二舅家的孩子与表妹");
+        assert!(out.contains("亲属锁"), "{out}");
+        assert!(!out.contains("kk 是二舅家的孩子"), "{out}");
+        assert!(!out.contains("乐乐不得"), "{out}");
     }
 }

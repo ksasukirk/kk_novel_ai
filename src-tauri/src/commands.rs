@@ -30,6 +30,382 @@ pub fn settings_save(settings: AppSettings) -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub fn prompts_list(locale: String) -> Result<Value, String> {
+    let rows = crate::prompt_store::list(&locale).map_err(|e| e.to_string())?;
+    Ok(json!({ "prompts": rows }))
+}
+
+#[tauri::command]
+pub fn prompt_get(name: String, locale: String) -> Result<Value, String> {
+    let row = crate::prompt_store::get(&name, &locale).map_err(|e| e.to_string())?;
+    Ok(json!({ "prompt": row }))
+}
+
+#[tauri::command]
+pub fn prompt_save(name: String, locale: String, text: String) -> Result<Value, String> {
+    let row = crate::prompt_store::save(&name, &locale, &text).map_err(|e| e.to_string())?;
+    Ok(json!({ "prompt": row }))
+}
+
+#[tauri::command]
+pub fn prompt_reset(name: String, locale: String) -> Result<Value, String> {
+    let row = crate::prompt_store::reset(&name, &locale).map_err(|e| e.to_string())?;
+    Ok(json!({ "prompt": row }))
+}
+
+#[tauri::command]
+pub fn longform_config_get(root: String) -> Result<Value, String> {
+    let cfg = crate::longform::load_config(std::path::Path::new(&root))
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "config": cfg }))
+}
+
+#[tauri::command]
+pub fn longform_config_save(
+    root: String,
+    config: crate::longform::LongformConfig,
+) -> Result<Value, String> {
+    let cfg = crate::longform::save_config(std::path::Path::new(&root), config)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "config": cfg }))
+}
+
+#[tauri::command]
+pub fn longform_progress(root: String) -> Result<Value, String> {
+    let p = crate::longform::progress(std::path::Path::new(&root))
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "progress": p }))
+}
+
+#[tauri::command]
+pub fn longform_contract_get(root: String, chapter_id: String) -> Result<Value, String> {
+    let row = crate::longform::get_contract(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "contract": row }))
+}
+
+#[tauri::command]
+pub fn longform_contract_save(
+    root: String,
+    chapter_id: String,
+    status: String,
+    contract: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::save_contract(
+        std::path::Path::new(&root),
+        &chapter_id,
+        &status,
+        contract,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "contract": row }))
+}
+
+#[tauri::command]
+pub fn longform_contract_list(root: String) -> Result<Value, String> {
+    let rows = crate::longform::list_contracts(std::path::Path::new(&root))
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "contracts": rows }))
+}
+
+#[tauri::command]
+pub fn longform_plan_save(
+    root: String,
+    id: String,
+    kind: String,
+    title: String,
+    status: String,
+    plan: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::save_plan(
+        std::path::Path::new(&root),
+        &id,
+        &kind,
+        &title,
+        &status,
+        plan,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "plan": row }))
+}
+
+#[tauri::command]
+pub fn longform_plan_get(root: String, id: String) -> Result<Value, String> {
+    let row = crate::longform::get_plan(std::path::Path::new(&root), &id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "plan": row }))
+}
+
+#[tauri::command]
+pub fn longform_plan_list(root: String, kind: String) -> Result<Value, String> {
+    let rows = crate::longform::list_plans(std::path::Path::new(&root), &kind)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "plans": rows }))
+}
+
+#[tauri::command]
+pub fn longform_entity_upsert(
+    root: String,
+    id: String,
+    kind: String,
+    name: String,
+    value: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::upsert_entity(std::path::Path::new(&root), &id, &kind, &name, value)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "entity": row }))
+}
+
+#[tauri::command]
+pub fn longform_entity_list(
+    root: String,
+    kind: String,
+    limit: Option<i64>,
+) -> Result<Value, String> {
+    let rows = crate::longform::list_entities(
+        std::path::Path::new(&root),
+        &kind,
+        limit.unwrap_or(200),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "entities": rows }))
+}
+
+#[tauri::command]
+pub fn longform_event_append(
+    root: String,
+    chapter_id: String,
+    value: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::append_event(std::path::Path::new(&root), &chapter_id, value)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "event": row }))
+}
+
+#[tauri::command]
+pub fn longform_event_list(
+    root: String,
+    chapter_id: String,
+    limit: Option<i64>,
+) -> Result<Value, String> {
+    let rows = crate::longform::list_events(
+        std::path::Path::new(&root),
+        &chapter_id,
+        limit.unwrap_or(200),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "events": rows }))
+}
+
+#[tauri::command]
+pub fn longform_thread_upsert(
+    root: String,
+    id: String,
+    status: String,
+    value: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::upsert_thread(std::path::Path::new(&root), &id, &status, value)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "thread": row }))
+}
+
+#[tauri::command]
+pub fn longform_thread_list(
+    root: String,
+    status: String,
+    limit: Option<i64>,
+) -> Result<Value, String> {
+    let rows =
+        crate::longform::list_threads(std::path::Path::new(&root), &status, limit.unwrap_or(200))
+            .map_err(|e| e.to_string())?;
+    Ok(json!({ "threads": rows }))
+}
+
+#[tauri::command]
+pub fn longform_knowledge_upsert(
+    root: String,
+    id: String,
+    character: String,
+    fact: String,
+    chapter_id: String,
+    value: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::upsert_knowledge(
+        std::path::Path::new(&root),
+        &id,
+        &character,
+        &fact,
+        &chapter_id,
+        value,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "knowledge": row }))
+}
+
+#[tauri::command]
+pub fn longform_knowledge_list(
+    root: String,
+    character: String,
+    limit: Option<i64>,
+) -> Result<Value, String> {
+    let rows = crate::longform::list_knowledge(
+        std::path::Path::new(&root),
+        &character,
+        limit.unwrap_or(200),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "knowledge": rows }))
+}
+
+#[tauri::command]
+pub fn longform_snapshot_save(
+    root: String,
+    chapter_id: String,
+    value: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::save_snapshot(std::path::Path::new(&root), &chapter_id, value)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "snapshot": row }))
+}
+
+#[tauri::command]
+pub fn longform_snapshot_get(root: String, chapter_id: String) -> Result<Value, String> {
+    let row = crate::longform::get_snapshot(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "snapshot": row }))
+}
+
+#[tauri::command]
+pub fn longform_state_summary(root: String) -> Result<Value, String> {
+    let summary = crate::longform::state_summary(std::path::Path::new(&root))
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "summary": summary }))
+}
+
+#[tauri::command]
+pub fn longform_chapter_state_clear(root: String, chapter_id: String) -> Result<Value, String> {
+    crate::longform::clear_chapter_state(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "ok": true }))
+}
+
+#[tauri::command]
+pub fn longform_state_backup_save(root: String, chapter_id: String) -> Result<Value, String> {
+    let row = crate::longform::save_state_backup(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "backup": row }))
+}
+
+#[tauri::command]
+pub fn longform_state_backup_get(root: String, chapter_id: String) -> Result<Value, String> {
+    let row = crate::longform::get_state_backup(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "backup": row }))
+}
+
+#[tauri::command]
+pub fn longform_rollback_to(root: String, chapter_id: String) -> Result<Value, String> {
+    let row = crate::longform::rollback_to(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "result": row }))
+}
+
+#[tauri::command]
+pub fn longform_volume_cost_get(root: String, volume_id: String) -> Result<Value, String> {
+    let cost = crate::longform::get_volume_cost(std::path::Path::new(&root), &volume_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "cost": cost }))
+}
+
+#[tauri::command]
+pub fn longform_volume_cost_add(
+    root: String,
+    volume_id: String,
+    cost: f64,
+) -> Result<Value, String> {
+    let total = crate::longform::add_volume_cost(std::path::Path::new(&root), &volume_id, cost)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "cost": total }))
+}
+
+#[tauri::command]
+pub fn longform_audit_text(
+    root: String,
+    chapter_id: String,
+    text: String,
+) -> Result<Value, String> {
+    let audit = crate::longform::deterministic_audit(
+        std::path::Path::new(&root),
+        &chapter_id,
+        &text,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "audit": audit }))
+}
+
+#[tauri::command]
+pub fn longform_quality_save(
+    root: String,
+    chapter_id: String,
+    verdict: String,
+    report: Value,
+) -> Result<Value, String> {
+    let row = crate::longform::save_quality(
+        std::path::Path::new(&root),
+        &chapter_id,
+        &verdict,
+        report,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "quality": row }))
+}
+
+#[tauri::command]
+pub fn longform_quality_get(root: String, chapter_id: String) -> Result<Value, String> {
+    let row = crate::longform::get_quality(std::path::Path::new(&root), &chapter_id)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "quality": row }))
+}
+
+#[tauri::command]
+pub fn longform_pacing_audit(
+    root: String,
+    chapter_id: String,
+    text: String,
+    genre_pack: Option<String>,
+) -> Result<Value, String> {
+    let genre = genre_pack
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            crate::longform::load_config(std::path::Path::new(&root))
+                .map(|c| c.genre_pack)
+                .unwrap_or_else(|_| "auto".into())
+        });
+    let audit = crate::longform::pacing::audit(
+        std::path::Path::new(&root),
+        &chapter_id,
+        &text,
+        &genre,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "audit": audit }))
+}
+
+#[tauri::command]
+pub fn longform_metrics(root: String) -> Result<Value, String> {
+    let metrics = crate::longform::metrics(std::path::Path::new(&root))
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "metrics": metrics }))
+}
+
+#[tauri::command]
+pub fn longform_probe(root: String, kind: String, query: String) -> Result<Value, String> {
+    let result = crate::longform::probe(std::path::Path::new(&root), &kind, &query)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "result": result }))
+}
+
+#[tauri::command]
 pub async fn llm_health() -> Result<Value, String> {
     api::llm_health().await.map_err(Into::into)
 }

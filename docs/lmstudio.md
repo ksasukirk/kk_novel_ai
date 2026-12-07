@@ -85,7 +85,7 @@ AI 续写会注入总谱块（plot/timeline/relations/canon/focus/beats/volume_a
   - [`src-tauri/prompts/outline_to_mindmap.md`](../src-tauri/prompts/outline_to_mindmap.md)
   - [`src-tauri/prompts/chapter_summary.md`](../src-tauri/prompts/chapter_summary.md)
   - [`src/utils/outlineContinuity.js`](../src/utils/outlineContinuity.js)（拆章 must_not / 占位书名）
-  - [`src-tauri/src/writing/continuity.rs`](../src-tauri/src/writing/continuity.rs)（章摘要拒复读、上章末段切句、时间/亲属/乐乐锁）
+  - [`src-tauri/src/writing/continuity.rs`](../src-tauri/src/writing/continuity.rs)（章摘要拒复读、上章末段切句、时间/亲属锁、数据驱动的角色口吻锁）
   - [`src-tauri/prompts/continue_chapter.md`](../src-tauri/prompts/continue_chapter.md)
   - [`src-tauri/prompts/continue_chapter_cache.md`](../src-tauri/prompts/continue_chapter_cache.md)
   - [`src/views/StoryView.vue`](../src/views/StoryView.vue)

@@ -29,7 +29,19 @@ export function isBackgroundAnalysisTask(task) {
     t === "beats_to_storyboard" ||
     t === "storyboard_from_beats" ||
     t === "content_to_image_prompt" ||
-    t === "image_prompt"
+    t === "image_prompt" ||
+    t === "plan_volume" ||
+    t === "longform_volume" ||
+    t === "plan_arc" ||
+    t === "longform_arc" ||
+    t === "chapter_contract" ||
+    t === "longform_contract" ||
+    t === "state_extract" ||
+    t === "longform_state" ||
+    t === "quality_audit" ||
+    t === "longform_audit" ||
+    t === "quality_repair" ||
+    t === "repair_chapter"
   );
 }
 

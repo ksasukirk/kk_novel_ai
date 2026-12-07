@@ -33,6 +33,13 @@ pub fn gen_log_path() -> AppResult<PathBuf> {
     Ok(app_data_dir()?.join("gen_log.jsonl"))
 }
 
+/// 用户可编辑的提示词覆盖目录：`{app_data}/prompts/{locale}/{name}.md`
+pub fn prompts_dir() -> AppResult<PathBuf> {
+    let dir = app_data_dir()?.join("prompts");
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
 pub fn usage_ledger_path() -> AppResult<PathBuf> {
     Ok(app_data_dir()?.join("usage_ledger.json"))
 }

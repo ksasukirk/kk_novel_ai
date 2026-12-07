@@ -28,32 +28,27 @@ const ANATOMY_BANS: &[&str] = &[
     "女角色支配口交时须写清入口的是男角色的阴茎；禁止写成女角色胯下长出阴茎",
 ];
 
-fn needs_anatomy_bans(recent: &str, must_not: &str) -> bool {
-    must_not.contains("女体")
-        || recent.contains("超短裙")
-        || recent.contains("真空")
-        || recent.contains("阴茎")
-        || recent.contains("鸡巴")
-        || recent.contains("射精")
-        || recent.contains("口交")
-        || recent.contains("后穴")
-        || recent.contains("小穴")
-        || recent.contains("阴道")
+fn needs_anatomy_bans(must_not: &str) -> bool {
+    // 只在章节明确要求「女体 / 解剖 / 人称锁」时启用；
+    // 不再靠「超短裙 / 后穴」等词自动触发，避免把露骨约束灌进普通场景。
+    must_not.contains("女体") || must_not.contains("解剖") || must_not.contains("人称锁")
 }
 
 /// 从近期正文提取动态禁止项。
 pub fn build_dynamic_ban_list(recent: &str, must_not: &str) -> String {
     let mut bans: Vec<String> = Vec::new();
     if !must_not.trim().is_empty() {
-        for part in must_not.split(|c| c == '；' || c == ';' || c == '，' || c == ',') {
+        // 只按分句边界切，保留「禁止把 A、B、C 写成尚未发生」这类完整复合规则；
+        // 不再按逗号切碎，避免一条规则变成三条互相重复的碎片。
+        for part in must_not.split(|c: char| matches!(c, '；' | ';' | '。' | '\n')) {
             let t = part.trim();
-            if t.chars().count() >= 2 {
+            if t.chars().count() >= 2 && !bans.iter().any(|b| b == t) {
                 bans.push(t.to_string());
             }
         }
     }
-    // 涩向/女体语境才注入解剖硬禁；不因某个角色名全局触发
-    if needs_anatomy_bans(recent, must_not) {
+    // 仅当 must_not 明确要求女体/解剖/人称锁时才追加解剖硬禁，不再靠关键词猜测题材
+    if needs_anatomy_bans(must_not) {
         for a in ANATOMY_BANS {
             if !bans.iter().any(|b| b == a) {
                 bans.push((*a).to_string());
@@ -203,7 +198,9 @@ pub fn build_direction_anchor(
     } else if let Some(pending) = first_in_progress_beat(beat_status) {
         parts.push(format!("当前节拍（仅推进此项，完成后即停）：{pending}"));
     } else if !must_do.trim().is_empty() {
-        parts.push(format!("本章必达（择一未兑现项推进）：{must_do}"));
+        parts.push(format!(
+            "本章必达（逐项兑现；未完成前不得收束）：{must_do}"
+        ));
     }
     if !instruction.trim().is_empty() && instruction != "（无额外指令）" {
         if outline_run {
@@ -248,11 +245,13 @@ mod tests {
     }
 
     #[test]
-    fn anatomy_bans_not_tied_to_character_name() {
+    fn anatomy_bans_require_explicit_opt_in() {
         let plain = build_dynamic_ban_list("乐乐坐在沙发上喝水。", "");
         assert!(!plain.contains("女角色拥有阴茎"));
         let spicy = build_dynamic_ban_list("她真空穿超短裙，腿心发烫。", "");
-        assert!(spicy.contains("女角色拥有阴茎"));
+        assert!(!spicy.contains("女角色拥有阴茎"), "{spicy}");
+        let explicit = build_dynamic_ban_list("", "女体解剖锁；其余照常");
+        assert!(explicit.contains("女角色拥有阴茎"), "{explicit}");
     }
 
     #[test]
@@ -268,6 +267,21 @@ mod tests {
         assert!(!a.contains("新的地点"), "{a}");
         assert!(a.contains("写完即停"), "{a}");
         assert!(a.contains("下一章"), "{a}");
+    }
+
+    #[test]
+    fn compound_must_not_is_not_split_by_comma() {
+        let must = "禁止把上章已发生的用餐、入睡、出行写成尚未发生；禁止同一顿饭再开一桌；禁止改写已确立的亲属。";
+        let bans = build_dynamic_ban_list("", must);
+        assert!(bans.contains("用餐、入睡、出行"), "{bans}");
+        assert!(!bans.contains("1. 禁止把上章已发生的用餐\n"), "{bans}");
+    }
+
+    #[test]
+    fn anchor_requires_all_must_do_items() {
+        let a = build_direction_anchor("A；B", "（无额外指令）", "", "", None, true);
+        assert!(a.contains("逐项兑现"), "{a}");
+        assert!(!a.contains("择一"), "{a}");
     }
 
     #[test]

@@ -203,6 +203,79 @@ pub fn init_work_schema(conn: &Connection) -> AppResult<()> {
             key TEXT PRIMARY KEY,
             value_json TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS longform_config (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            value_json TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS longform_contracts (
+            chapter_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL DEFAULT '',
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_longform_contracts_status ON longform_contracts(status);
+        CREATE TABLE IF NOT EXISTS longform_entities (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL DEFAULT '',
+            name TEXT NOT NULL DEFAULT '',
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_longform_entities_kind ON longform_entities(kind);
+        CREATE TABLE IF NOT EXISTS longform_threads (
+            id TEXT PRIMARY KEY,
+            status TEXT NOT NULL DEFAULT 'open',
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_longform_threads_status ON longform_threads(status);
+        CREATE TABLE IF NOT EXISTS longform_plans (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT '',
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_longform_plans_kind ON longform_plans(kind, updated_at);
+        CREATE TABLE IF NOT EXISTS longform_events (
+            id TEXT PRIMARY KEY,
+            chapter_id TEXT NOT NULL DEFAULT '',
+            story_time TEXT NOT NULL DEFAULT '',
+            value_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_longform_events_chapter ON longform_events(chapter_id, created_at);
+        CREATE TABLE IF NOT EXISTS longform_knowledge (
+            id TEXT PRIMARY KEY,
+            character TEXT NOT NULL DEFAULT '',
+            fact TEXT NOT NULL DEFAULT '',
+            chapter_id TEXT NOT NULL DEFAULT '',
+            value_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_longform_knowledge_char ON longform_knowledge(character);
+        CREATE TABLE IF NOT EXISTS longform_snapshots (
+            chapter_id TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS longform_quality (
+            chapter_id TEXT PRIMARY KEY,
+            verdict TEXT NOT NULL DEFAULT '',
+            value_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS longform_state_backups (
+            chapter_id TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS longform_volume_costs (
+            volume_id TEXT PRIMARY KEY,
+            cost_cny REAL NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
         "#,
     )
     .map_err(|e| AppError::msg(format!("init work schema: {e}")))?;
