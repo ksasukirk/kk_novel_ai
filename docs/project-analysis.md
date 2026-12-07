@@ -1,5 +1,8 @@
 # Kk Novel Ai 项目分析文档
 
+> **已过时（2026-12-07）**：本文对应 `0.1.2`。当前代码已到 `v0.2.78`（SQLite 分域存储、长篇生成引擎、三语 Prompt、提示词管理页等均未覆盖）。  
+> 最新分析：[`project-analysis-0.2.78.md`](project-analysis-0.2.78.md)。
+
 > 版本：`0.1.2`  
 > 仓库路径：`D:\KKFiles\KKProjects\Kinit\kk_novel_ai`  
 > 文档路径：[`docs/project-analysis.md`](project-analysis.md)  

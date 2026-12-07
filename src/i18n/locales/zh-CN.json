@@ -1687,7 +1687,7 @@
     "stepExtract": "抽取状态…",
     "repairing": "修复 P1 问题中…",
     "repairingCoverage": "补写合同必达项…",
-    "coverageRepairInstruction": "当前合同 must_do 覆盖率只有 {coverage}。只补写/加强未兑现的 must_do，不要改写已经成立的剧情和段落；保持原长度区间。合同 JSON：\n{json}\n输出完整正文。",
+    "coverageRepairInstruction": "当前合同 must_do 覆盖率只有 {coverage}。重写完整本章：逐条兑现每一条 must_do，每条都要有具体场景/动作/结果，不能只顺口提一句；严格遵守 must_not；保留原有主线。合同 JSON：\n{json}\n只输出正文。",
     "auditBlocked": "审计发现 P0 问题，正文未提交",
     "writeDone": "正文已提交并抽取状态",
     "rewriteQ": "本章已有正文。按合同重写会覆盖旧正文，继续吗？",

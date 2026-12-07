@@ -2,16 +2,18 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/storage/characters_store.rs
 
 use super::schema;
-use super::{characters_sqlite_path, open_db};
+use super::{characters_sqlite_path, open_schema_db};
 use crate::error::{AppError, AppResult};
 use crate::project::{LoreEntry, LoreLink, LoreSource, NovelProject};
 use rusqlite::{params, OptionalExtension};
 
 pub fn open_characters_db() -> AppResult<rusqlite::Connection> {
     let path = characters_sqlite_path()?;
-    let conn = open_db(&path)?;
-    schema::init_characters_schema(&conn)?;
-    Ok(conn)
+    open_schema_db(
+        &path,
+        schema::CHARACTERS_SCHEMA_VERSION,
+        schema::init_characters_schema,
+    )
 }
 
 pub fn save_meta(project: &NovelProject) -> AppResult<()> {

@@ -1687,7 +1687,7 @@
     "stepExtract": "状態を抽出中…",
     "repairing": "P1 問題を修復中…",
     "repairingCoverage": "契約の必須項目を補写中…",
-    "coverageRepairInstruction": "契約 must_do の充足率は {coverage} です。未回収の must_do だけを補写/強化し、成立済みの筋や段落は書き換えないでください。長さは同じ範囲に保つ。契約 JSON：\n{json}\n本文全体を出力。",
+    "coverageRepairInstruction": "契約 must_do の充足率は {coverage} です。章全体を書き直し、各 must_do を具体的な場面・行動・結果で回収してください。一言だけの言及は不可。must_not を厳守し、主线は維持。契約 JSON：\n{json}\n本文だけを出力。",
     "auditBlocked": "監査で P0 問題が見つかったため、本文は書き込まれていません",
     "writeDone": "本文を書き込み、状態を抽出しました",
     "rewriteQ": "本章には既に本文があります。契約から書き直すと旧本文を上書きします。続けますか？",

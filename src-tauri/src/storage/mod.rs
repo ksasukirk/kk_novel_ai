@@ -66,15 +66,48 @@ pub fn open_db(path: &Path) -> AppResult<Connection> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let existed = path.is_file();
     let conn = Connection::open(path).map_err(|e| {
         AppError::msg(format!("打开 SQLite 失败 {}: {e}", path.display()))
     })?;
+    // journal_mode 会写进库头，已有 WAL 库不必每次重设（切 WAL 要拿写锁，184 本汇总时开销明显）。
+    let wal = !existed || {
+        conn.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+            .map(|m| m.eq_ignore_ascii_case("wal"))
+            .unwrap_or(false)
+    };
+    if !wal {
+        conn.execute_batch("PRAGMA journal_mode=WAL;")
+            .map_err(|e| AppError::msg(format!("PRAGMA journal_mode 失败: {e}")))?;
+    }
     conn.execute_batch(
-        "PRAGMA journal_mode=WAL;
-         PRAGMA busy_timeout=5000;
+        "PRAGMA busy_timeout=5000;
          PRAGMA synchronous=NORMAL;",
     )
     .map_err(|e| AppError::msg(format!("PRAGMA 失败: {e}")))?;
+    Ok(conn)
+}
+
+/// 打开库并只在「新库 / 版本落后」时建表。
+///
+/// 之前每个 store 每次打开都跑一遍 `CREATE TABLE IF NOT EXISTS`（work 库 30+ 条），
+/// 单次 2–4ms；作品页一次汇总 184 本 × 每章一次连接时会被放大到秒级。
+/// 用 SQLite 自带的 `PRAGMA user_version` 记录已建表版本，已有库直接跳过 DDL。
+pub fn open_schema_db(
+    path: &Path,
+    version: i64,
+    init: fn(&Connection) -> AppResult<()>,
+) -> AppResult<Connection> {
+    let existed = path.is_file();
+    let conn = open_db(path)?;
+    let current: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap_or(0);
+    if !existed || current < version {
+        init(&conn)?;
+        conn.execute_batch(&format!("PRAGMA user_version = {version};"))
+            .map_err(|e| AppError::msg(format!("写入 user_version 失败: {e}")))?;
+    }
     Ok(conn)
 }
 

@@ -2,7 +2,7 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/storage/kb_store.rs
 
 use super::schema;
-use super::{kb_sqlite_path, open_db};
+use super::{kb_sqlite_path, open_schema_db};
 use crate::error::{AppError, AppResult};
 use crate::project::{LoreEntry, LoreLink, LoreSource, NovelProject};
 use rusqlite::{params, OptionalExtension};
@@ -10,9 +10,7 @@ use serde_json::Value;
 
 pub fn open_kb_db() -> AppResult<rusqlite::Connection> {
     let path = kb_sqlite_path()?;
-    let conn = open_db(&path)?;
-    schema::init_kb_schema(&conn)?;
-    Ok(conn)
+    open_schema_db(&path, schema::KB_SCHEMA_VERSION, schema::init_kb_schema)
 }
 
 pub fn save_meta(project: &NovelProject) -> AppResult<()> {

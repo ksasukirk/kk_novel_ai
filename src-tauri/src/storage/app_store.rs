@@ -2,7 +2,7 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/storage/app_store.rs
 
 use super::schema::{self, STORAGE_VERSION};
-use super::{app_sqlite_path, open_db};
+use super::{app_sqlite_path, open_schema_db};
 use crate::error::{AppError, AppResult};
 use crate::kb::{KbRegistry, KbRegistryEntry};
 use crate::settings::{AppSettings, RecentProject};
@@ -13,9 +13,7 @@ use serde_json::Value;
 
 pub fn open_app_db() -> AppResult<rusqlite::Connection> {
     let path = app_sqlite_path()?;
-    let conn = open_db(&path)?;
-    schema::init_app_schema(&conn)?;
-    Ok(conn)
+    open_schema_db(&path, schema::APP_SCHEMA_VERSION, schema::init_app_schema)
 }
 
 pub fn read_migration_done() -> AppResult<bool> {

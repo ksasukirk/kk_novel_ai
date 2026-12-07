@@ -394,12 +394,13 @@ export async function writeChapterFromContract({
           {
             project_root: root,
             chapter_id: cid,
-            task: "quality_repair",
+            task: "continue",
             instruction: t("longform.coverageRepairInstruction", {
               json: JSON.stringify(contract, null, 2),
               coverage: `${Math.round(coverageNow * 100)}%`,
             }),
             selection: "",
+            outline_run: true,
             branch_context_text: finalText,
           }
         );

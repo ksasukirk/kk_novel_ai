@@ -2,7 +2,7 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/storage/activity_store.rs
 
 use super::schema;
-use super::{activity_sqlite_path, open_db};
+use super::{activity_sqlite_path, open_schema_db};
 use crate::chat::ChatSession;
 use crate::error::{AppError, AppResult};
 use crate::genlog::GenLogEntry;
@@ -10,9 +10,11 @@ use rusqlite::{params, OptionalExtension};
 
 pub fn open_activity_db() -> AppResult<rusqlite::Connection> {
     let path = activity_sqlite_path()?;
-    let conn = open_db(&path)?;
-    schema::init_activity_schema(&conn)?;
-    Ok(conn)
+    open_schema_db(
+        &path,
+        schema::ACTIVITY_SCHEMA_VERSION,
+        schema::init_activity_schema,
+    )
 }
 
 pub fn append_gen_log(entry: &GenLogEntry) -> AppResult<()> {

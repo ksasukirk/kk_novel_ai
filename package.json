@@ -1,7 +1,7 @@
 {
   "name": "kk_novel_ai",
   "private": true,
-  "version": "0.2.78",
+  "version": "0.2.79",
   "author": "kk",
   "type": "module",
   "scripts": {

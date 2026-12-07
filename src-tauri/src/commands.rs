@@ -14,6 +14,20 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
+/// 把可能阻塞的同步工作丢到线程池。
+///
+/// Tauri 的同步命令在主线程执行，扫描/汇总类命令一旦跑几百毫秒到几秒，
+/// 整个窗口都会停止绘制与响应。异步命令 + `spawn_blocking` 可以让界面保持可交互。
+async fn run_blocking<F, T>(f: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn ping() -> Value {
     json!({ "ok": true, "message": "pong" })
@@ -539,13 +553,13 @@ pub fn ipc_prepare_ack(
 }
 
 #[tauri::command]
-pub fn project_create(root: String, title: String) -> Result<Value, String> {
-    api::project_create(&root, &title).map_err(Into::into)
+pub async fn project_create(root: String, title: String) -> Result<Value, String> {
+    run_blocking(move || api::project_create(&root, &title).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn project_create_in_novels(title: String) -> Result<Value, String> {
-    api::project_create_in_novels(&title).map_err(Into::into)
+pub async fn project_create_in_novels(title: String) -> Result<Value, String> {
+    run_blocking(move || api::project_create_in_novels(&title).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -554,13 +568,16 @@ pub fn novels_dir_info() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn novels_list_projects() -> Result<Value, String> {
-    api::novels_list_projects().map_err(Into::into)
+pub async fn novels_list_projects() -> Result<Value, String> {
+    run_blocking(|| api::novels_list_projects().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn work_catalog_ensure(force: Option<bool>) -> Result<Value, String> {
-    api::work_catalog_ensure(force.unwrap_or(false)).map_err(Into::into)
+pub async fn work_catalog_ensure(force: Option<bool>) -> Result<Value, String> {
+    run_blocking(move || {
+        api::work_catalog_ensure(force.unwrap_or(false)).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -571,28 +588,37 @@ pub async fn novels_search(query: String, mode: Option<String>) -> Result<Value,
 }
 
 #[tauri::command]
-pub fn project_open(root: String) -> Result<Value, String> {
-    api::project_open(&root).map_err(Into::into)
+pub async fn project_open(root: String) -> Result<Value, String> {
+    run_blocking(move || api::project_open(&root).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn project_import_directory(root: String, max_depth: Option<u32>) -> Result<Value, String> {
-    api::project_import_directory(&root, max_depth).map_err(Into::into)
+pub async fn project_import_directory(
+    root: String,
+    max_depth: Option<u32>,
+) -> Result<Value, String> {
+    run_blocking(move || {
+        api::project_import_directory(&root, max_depth).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn project_forget_recent(root: String) -> Result<Value, String> {
-    api::project_forget_recent(&root).map_err(Into::into)
+pub async fn project_forget_recent(root: String) -> Result<Value, String> {
+    run_blocking(move || api::project_forget_recent(&root).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn recent_projects_prune_stale() -> Result<Value, String> {
-    api::recent_projects_prune_stale().map_err(Into::into)
+pub async fn recent_projects_prune_stale() -> Result<Value, String> {
+    run_blocking(|| api::recent_projects_prune_stale().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn project_delete(root: String, purge: Option<bool>) -> Result<Value, String> {
-    api::project_delete(&root, purge.unwrap_or(false)).map_err(Into::into)
+pub async fn project_delete(root: String, purge: Option<bool>) -> Result<Value, String> {
+    run_blocking(move || {
+        api::project_delete(&root, purge.unwrap_or(false)).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -601,8 +627,11 @@ pub fn project_get(root: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn project_save_meta(root: String, project: crate::project::NovelProject) -> Result<Value, String> {
-    api::project_save_meta(&root, project).map_err(Into::into)
+pub async fn project_save_meta(
+    root: String,
+    project: crate::project::NovelProject,
+) -> Result<Value, String> {
+    run_blocking(move || api::project_save_meta(&root, project).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -616,12 +645,16 @@ pub fn project_content_substance(root: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn project_apply_title(
+pub async fn project_apply_title(
     root: String,
     title: String,
     rename_folder: Option<bool>,
 ) -> Result<Value, String> {
-    api::project_apply_title(&root, &title, rename_folder.unwrap_or(false)).map_err(Into::into)
+    run_blocking(move || {
+        api::project_apply_title(&root, &title, rename_folder.unwrap_or(false))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -630,8 +663,14 @@ pub fn chapter_read(root: String, chapter_id: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn chapters_peek_batch(root: String, chapter_ids: Vec<String>) -> Result<Value, String> {
-    api::chapters_peek_batch(&root, &chapter_ids).map_err(Into::into)
+pub async fn chapters_peek_batch(
+    root: String,
+    chapter_ids: Vec<String>,
+) -> Result<Value, String> {
+    run_blocking(move || {
+        api::chapters_peek_batch(&root, &chapter_ids).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -799,28 +838,28 @@ pub fn story_storyboard_save(
 }
 
 #[tauri::command]
-pub fn lore_list(root: String) -> Result<Value, String> {
-    api::lore_list(&root).map_err(Into::into)
+pub async fn lore_list(root: String) -> Result<Value, String> {
+    run_blocking(move || api::lore_list(&root).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn lore_list_scoped(root: String) -> Result<Value, String> {
-    api::lore_list_scoped(&root).map_err(Into::into)
+pub async fn lore_list_scoped(root: String) -> Result<Value, String> {
+    run_blocking(move || api::lore_list_scoped(&root).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn character_roster_ensure() -> Result<Value, String> {
-    api::character_roster_ensure().map_err(Into::into)
+pub async fn character_roster_ensure() -> Result<Value, String> {
+    run_blocking(|| api::character_roster_ensure().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn trope_library_ensure(maintain: Option<bool>) -> Result<Value, String> {
-    api::trope_library_ensure(maintain).map_err(Into::into)
+pub async fn trope_library_ensure(maintain: Option<bool>) -> Result<Value, String> {
+    run_blocking(move || api::trope_library_ensure(maintain).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn trope_library_list() -> Result<Value, String> {
-    api::trope_library_list().map_err(Into::into)
+pub async fn trope_library_list() -> Result<Value, String> {
+    run_blocking(|| api::trope_library_list().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -829,18 +868,21 @@ pub fn storage_migration_status() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn storage_migration_run(app: AppHandle) -> Result<Value, String> {
-    api::storage_migration_run(app).map_err(Into::into)
+pub async fn storage_migration_run(app: AppHandle) -> Result<Value, String> {
+    run_blocking(move || api::storage_migration_run(app).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn trope_summary_status(roots: Vec<String>) -> Result<Value, String> {
-    api::trope_summary_status(roots).map_err(Into::into)
+pub async fn trope_summary_status(roots: Vec<String>) -> Result<Value, String> {
+    run_blocking(move || api::trope_summary_status(roots).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn project_ensure_characters_link(root: String) -> Result<Value, String> {
-    api::project_ensure_characters_link(&root).map_err(Into::into)
+pub async fn project_ensure_characters_link(root: String) -> Result<Value, String> {
+    run_blocking(move || {
+        api::project_ensure_characters_link(&root).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -888,23 +930,23 @@ pub fn lore_delete(root: String, lore_id: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn export_txt(root: String, output: String) -> Result<Value, String> {
-    api::export_txt(&root, &output).map_err(Into::into)
+pub async fn export_txt(root: String, output: String) -> Result<Value, String> {
+    run_blocking(move || api::export_txt(&root, &output).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn export_epub(root: String, output: String) -> Result<Value, String> {
-    api::export_epub(&root, &output).map_err(Into::into)
+pub async fn export_epub(root: String, output: String) -> Result<Value, String> {
+    run_blocking(move || api::export_epub(&root, &output).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn export_pdf(root: String, output: String) -> Result<Value, String> {
-    api::export_pdf(&root, &output).map_err(Into::into)
+pub async fn export_pdf(root: String, output: String) -> Result<Value, String> {
+    run_blocking(move || api::export_pdf(&root, &output).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn import_txt(root: String, file: String, title: String) -> Result<Value, String> {
-    api::import_txt(&root, &file, &title).map_err(Into::into)
+pub async fn import_txt(root: String, file: String, title: String) -> Result<Value, String> {
+    run_blocking(move || api::import_txt(&root, &file, &title).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -1050,8 +1092,9 @@ pub async fn rebuild_structure_from_prose(
 }
 
 #[tauri::command]
-pub fn import_apply_pending(root: String, job_id: String) -> Result<Value, String> {
-    api::import_apply_pending(&root, &job_id).map_err(Into::into)
+pub async fn import_apply_pending(root: String, job_id: String) -> Result<Value, String> {
+    run_blocking(move || api::import_apply_pending(&root, &job_id).map_err(|e| e.to_string()))
+        .await
 }
 
 #[tauri::command]
@@ -1070,13 +1113,13 @@ pub fn kb_universal_open() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn kb_sync(root: String) -> Result<Value, String> {
-    api::kb_sync(&root).map_err(Into::into)
+pub async fn kb_sync(root: String) -> Result<Value, String> {
+    run_blocking(move || api::kb_sync(&root).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn kb_sync_all() -> Result<Value, String> {
-    api::kb_sync_all().map_err(Into::into)
+pub async fn kb_sync_all() -> Result<Value, String> {
+    run_blocking(|| api::kb_sync_all().map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -1085,12 +1128,16 @@ pub async fn kb_universal_rebuild_rag() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn kb_migrate(
+pub async fn kb_migrate(
     root: String,
     source_file: Option<String>,
     sync: Option<bool>,
 ) -> Result<Value, String> {
-    api::kb_migrate(&root, source_file.as_deref(), sync.unwrap_or(true)).map_err(Into::into)
+    run_blocking(move || {
+        api::kb_migrate(&root, source_file.as_deref(), sync.unwrap_or(true))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1175,21 +1222,24 @@ pub fn usage_backfill_costs() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn project_export_backup(root: String) -> Result<Value, String> {
-    api::project_export_backup(&root).map_err(Into::into)
+pub async fn project_export_backup(root: String) -> Result<Value, String> {
+    run_blocking(move || api::project_export_backup(&root).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn project_import_backup_base64(
+pub async fn project_import_backup_base64(
     data_b64: String,
     title: Option<String>,
 ) -> Result<Value, String> {
-    api::project_import_backup_base64(&data_b64, title.as_deref()).map_err(Into::into)
+    run_blocking(move || {
+        api::project_import_backup_base64(&data_b64, title.as_deref()).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn export_file_read_base64(path: String) -> Result<Value, String> {
-    api::export_file_read_base64(&path).map_err(Into::into)
+pub async fn export_file_read_base64(path: String) -> Result<Value, String> {
+    run_blocking(move || api::export_file_read_base64(&path).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]

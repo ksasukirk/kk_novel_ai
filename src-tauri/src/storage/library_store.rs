@@ -2,7 +2,7 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/storage/library_store.rs
 
 use super::schema;
-use super::{library_sqlite_path, open_db};
+use super::{library_sqlite_path, open_schema_db};
 use crate::error::{AppError, AppResult};
 use crate::project::{LoreEntry, LoreLink, LoreSource};
 use rusqlite::{params, OptionalExtension};
@@ -29,9 +29,11 @@ fn kind_for_table(table: &str) -> &'static str {
 
 pub fn open_library_db() -> AppResult<rusqlite::Connection> {
     let path = library_sqlite_path()?;
-    let conn = open_db(&path)?;
-    schema::init_library_schema(&conn)?;
-    Ok(conn)
+    open_schema_db(
+        &path,
+        schema::LIBRARY_SCHEMA_VERSION,
+        schema::init_library_schema,
+    )
 }
 
 pub fn replace_kind(kind: &str, entries: &[LoreEntry]) -> AppResult<()> {

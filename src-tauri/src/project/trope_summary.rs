@@ -8,6 +8,7 @@ use super::{
 use crate::error::AppResult;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::Path;
 
 fn has_summary(project: &NovelProject) -> bool {
@@ -32,32 +33,57 @@ fn chapter_body(root: &Path, chapter_id: &str) -> String {
     }
 }
 
-pub fn content_fingerprint(root: &Path, project: &NovelProject) -> String {
-    let mut hasher = Sha256::new();
-    for ch in &project.chapters {
-        hasher.update(ch.id.as_bytes());
-        hasher.update(b"\n");
-        hasher.update(chapter_body(root, &ch.id).as_bytes());
-        hasher.update(b"\n");
-    }
-    format!("{:x}", hasher.finalize())
-}
+/// 一次取齐整本正文（按 `project.chapters` 顺序），统计字数与指纹共用，避免逐章建连。
+pub struct ChapterBodies(Vec<(String, String)>);
 
-pub fn has_chapter_prose(root: &Path, project: &NovelProject) -> bool {
-    prose_stats(root, project).0
-}
-
-fn prose_stats(root: &Path, project: &NovelProject) -> (bool, u64, usize) {
-    let mut chars = 0u64;
-    let mut chapters = 0usize;
-    for ch in &project.chapters {
-        let n = count_non_ws(&chapter_body(root, &ch.id));
-        if n > 0 {
-            chapters += 1;
-            chars += n as u64;
+impl ChapterBodies {
+    pub fn load(root: &Path, project: &NovelProject) -> Self {
+        if crate::storage::work_db_exists(root) {
+            if let Ok(rows) = crate::storage::work_store::chapter_contents(root) {
+                let mut map: HashMap<String, String> = rows.into_iter().collect();
+                let ordered = project
+                    .chapters
+                    .iter()
+                    .map(|ch| (ch.id.clone(), map.remove(&ch.id).unwrap_or_default()))
+                    .collect();
+                return Self(ordered);
+            }
         }
+        let ordered = project
+            .chapters
+            .iter()
+            .map(|ch| (ch.id.clone(), chapter_body(root, &ch.id)))
+            .collect();
+        Self(ordered)
     }
-    (chapters > 0, chars, chapters)
+
+    fn as_slice(&self) -> &[(String, String)] {
+        &self.0
+    }
+
+    pub fn prose_stats(&self) -> (bool, u64, usize) {
+        let mut chars = 0u64;
+        let mut chapters = 0usize;
+        for (_id, body) in self.as_slice() {
+            let n = count_non_ws(body);
+            if n > 0 {
+                chapters += 1;
+                chars += n as u64;
+            }
+        }
+        (chapters > 0, chars, chapters)
+    }
+
+    pub fn fingerprint(&self) -> String {
+        let mut hasher = Sha256::new();
+        for (id, body) in self.as_slice() {
+            hasher.update(id.as_bytes());
+            hasher.update(b"\n");
+            hasher.update(body.as_bytes());
+            hasher.update(b"\n");
+        }
+        format!("{:x}", hasher.finalize())
+    }
 }
 
 /// 扫描成功后盖章。无正文不盖。返回是否写入。
@@ -66,10 +92,11 @@ pub fn stamp_trope_summary(root: &Path) -> AppResult<bool> {
     if opened.project.kind != "novel" {
         return Ok(false);
     }
-    if !has_chapter_prose(root, &opened.project) {
+    let bodies = ChapterBodies::load(root, &opened.project);
+    if !bodies.prose_stats().0 {
         return Ok(false);
     }
-    let fp = content_fingerprint(root, &opened.project);
+    let fp = bodies.fingerprint();
     opened.project.trope_summary_at = Some(now());
     opened.project.trope_summary_fingerprint = Some(fp);
     opened.project.trope_summary_dirty = false;
@@ -97,7 +124,8 @@ fn status_for_project(root: &Path) -> AppResult<Value> {
             "dirty": opened.project.trope_summary_dirty,
         }));
     }
-    let (has_prose, prose_chars, prose_chapters) = prose_stats(root, &opened.project);
+    let bodies = ChapterBodies::load(root, &opened.project);
+    let (has_prose, prose_chars, prose_chapters) = bodies.prose_stats();
     if !has_summary(&opened.project) {
         return Ok(json!({
             "root": root.to_string_lossy(),
@@ -109,7 +137,7 @@ fn status_for_project(root: &Path) -> AppResult<Value> {
             "prose_chapters": prose_chapters,
         }));
     }
-    let live = content_fingerprint(root, &opened.project);
+    let live = bodies.fingerprint();
     let stored = opened
         .project
         .trope_summary_fingerprint
@@ -225,9 +253,9 @@ mod tests {
     fn fingerprint_changes_with_body() {
         let root = tmp_root("fp_change");
         let id = seed_novel(&root, "hello");
-        let a = content_fingerprint(&root, &open_project(&root).unwrap().project);
+        let a = ChapterBodies::load(&root, &open_project(&root).unwrap().project).fingerprint();
         write_chapter(&root, &id, "hello world").unwrap();
-        let b = content_fingerprint(&root, &open_project(&root).unwrap().project);
+        let b = ChapterBodies::load(&root, &open_project(&root).unwrap().project).fingerprint();
         assert_ne!(a, b);
     }
 
@@ -283,10 +311,11 @@ mod tests {
     fn empty_book_does_not_stamp() {
         let root = tmp_root("empty_book");
         let _id = seed_novel(&root, "   \n\n  ");
-        assert!(!has_chapter_prose(
-            &root,
-            &open_project(&root).unwrap().project
-        ));
+        assert!(
+            !ChapterBodies::load(&root, &open_project(&root).unwrap().project)
+                .prose_stats()
+                .0
+        );
         assert!(!stamp_trope_summary(&root).unwrap());
         let p = open_project(&root).unwrap().project;
         assert!(p.trope_summary_at.is_none());
@@ -363,10 +392,11 @@ mod tests {
             fs::remove_file(&md).unwrap();
         }
         assert!(!md.exists());
-        assert!(has_chapter_prose(
-            &root,
-            &open_project(&root).unwrap().project
-        ));
+        assert!(
+            ChapterBodies::load(&root, &open_project(&root).unwrap().project)
+                .prose_stats()
+                .0
+        );
         assert!(stamp_trope_summary(&root).unwrap());
         let v = trope_summary_status_list(&[root.to_string_lossy().to_string()]);
         assert_eq!(v["items"][0]["status"], "current");

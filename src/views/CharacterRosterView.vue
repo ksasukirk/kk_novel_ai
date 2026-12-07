@@ -4,7 +4,7 @@
 -->
 <script setup>
 import { computed, onActivated, onMounted, ref } from "vue";
-import { bumpCastRevision } from "../stores/appState.js";
+import { appState, bumpCastRevision } from "../stores/appState.js";
 import * as project from "../services/projectClient.js";
 import CapsuleSwitch from "../components/CapsuleSwitch.vue";
 import { appConfirmDelete } from "../services/confirmDialog.js";
@@ -104,6 +104,8 @@ async function refresh() {
   } catch (e) {
     error.value = String(e.message || e);
     items.value = [];
+  } finally {
+    rosterLoadedRevision = Number(appState.castRevision) || 0;
   }
 }
 
@@ -177,8 +179,13 @@ async function remove(item) {
   bumpCastRevision();
 }
 
+let rosterLoadedRevision = -1;
+
 onMounted(refresh);
-onActivated(refresh);
+onActivated(() => {
+  if ((Number(appState.castRevision) || 0) === rosterLoadedRevision) return;
+  void refresh();
+});
 </script>
 
 <template>

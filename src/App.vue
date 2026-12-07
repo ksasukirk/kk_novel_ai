@@ -393,7 +393,7 @@ onUnmounted(() => {
               appState.activeNav === 'chat',
           }"
         >
-          <KeepAlive :max="12">
+          <KeepAlive :max="20">
             <component :is="navComponent" :key="appState.activeNav" />
           </KeepAlive>
         </div>

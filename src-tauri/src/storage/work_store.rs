@@ -2,7 +2,7 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/storage/work_store.rs
 
 use super::schema;
-use super::{open_db, work_sqlite_path};
+use super::{open_schema_db, work_sqlite_path};
 use crate::error::{AppError, AppResult};
 use crate::project::{
     ChapterMeta, LoreEntry, LoreLink, LoreSource, MemoryStore, NovelProject, OutlineMindMap,
@@ -15,9 +15,24 @@ use std::path::Path;
 
 pub fn open_work_db(root: &Path) -> AppResult<rusqlite::Connection> {
     let path = work_sqlite_path(root);
-    let conn = open_db(&path)?;
-    schema::init_work_schema(&conn)?;
-    Ok(conn)
+    open_schema_db(&path, schema::WORK_SCHEMA_VERSION, schema::init_work_schema)
+}
+
+/// 一次连接读出整本作品的章节正文（id → content），供指纹 / 字数统计共用。
+/// 避免逐章 `read_chapter` 反复建连 + 建表。
+pub fn chapter_contents(root: &Path) -> AppResult<Vec<(String, String)>> {
+    let conn = open_work_db(root)?;
+    let mut stmt = conn
+        .prepare("SELECT id, content FROM chapters")
+        .map_err(|e| AppError::msg(e.to_string()))?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| AppError::msg(e.to_string()))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| AppError::msg(e.to_string()))?);
+    }
+    Ok(out)
 }
 
 fn snippet_of(content: &str, n: usize) -> String {

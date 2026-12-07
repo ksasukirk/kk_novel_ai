@@ -2655,12 +2655,13 @@ mod tests {
                 let req = crate::writing::WritingRequest {
                     project_root: root.to_string_lossy().to_string(),
                     chapter_id: ch.id.clone(),
-                    task: "quality_repair".into(),
+                    task: "continue".into(),
                     instruction: format!(
-                        "合同 must_do 覆盖率只有 {:.0}%。只补写未兑现的 must_do，不要改写已成立剧情和段落。合同：\n{}",
+                        "合同 must_do 覆盖率只有 {:.0}%。重写完整本章：逐条兑现每一条 must_do，每条都要有具体场景/动作/结果，不能只提一句；严格遵守 must_not。合同：\n{}",
                         coverage * 100.0,
                         serde_json::to_string_pretty(&contract).unwrap_or_default()
                     ),
+                    outline_run: Some(true),
                     branch_context_text: Some(text.clone()),
                     ..Default::default()
                 };

@@ -1687,7 +1687,7 @@
     "stepExtract": "Extracting state…",
     "repairing": "Repairing P1 issues…",
     "repairingCoverage": "Covering missing must_do…",
-    "coverageRepairInstruction": "Contract must_do coverage is only {coverage}. Add or strengthen only the unfulfilled must_do items; do not rewrite existing plot or paragraphs; keep the same length range. Contract JSON:\n{json}\nOutput the full prose.",
+    "coverageRepairInstruction": "Contract must_do coverage is only {coverage}. Rewrite the full chapter: fulfill every must_do with a concrete scene/action/result, not a passing mention; strictly obey must_not; keep the main plot. Contract JSON:\n{json}\nOutput prose only.",
     "auditBlocked": "P0 issues found; prose was not committed",
     "writeDone": "Prose committed and state extracted",
     "rewriteQ": "This chapter already has prose. Rewriting from the contract will overwrite it. Continue?",

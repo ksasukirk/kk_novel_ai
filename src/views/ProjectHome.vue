@@ -160,6 +160,8 @@ function runLocalSearch() {
 async function warmupCatalog() {
   try {
     await ensureWorkCatalog(false);
+    catalogState.sig = recentSignature();
+    catalogState.at = Date.now();
     if (searching.value && searchMode.value !== "ai") runLocalSearch();
   } catch {
     /* 目录未就绪时本地搜空列表，不挡开页 */
@@ -301,7 +303,7 @@ async function onImportNovelConfirm() {
     } else if (!importNovelAutoSummary.value) {
       appState.statusMessage = t("project.importNovelOk");
     }
-    await refreshSummaryStatus();
+    await refreshSummaryStatus({ force: true });
   } catch (e) {
     if (isCancelledMsg(e && e.message ? e.message : e)) return;
     error.value = String(e.message || e);
@@ -373,10 +375,20 @@ async function refreshStats() {
 
 watch(() => appState.projectRoot, refreshStats, { immediate: true });
 watch(
-  () => recentList.value.map((item) => item.path).join("\n"),
-  refreshSummaryStatus
+  () => recentSignature(),
+  () => {
+    const keep = new Set(recentList.value.map((item) => item.path));
+    for (const k of Object.keys(summaryByPath)) {
+      if (!keep.has(k)) delete summaryByPath[k];
+    }
+    scheduleSummaryRefresh();
+    scheduleCatalogWarm();
+  }
 );
-watch(() => appState.tropeRevision, refreshSummaryStatus);
+watch(() => appState.tropeRevision, () => {
+  for (const k of Object.keys(summaryByPath)) delete summaryByPath[k];
+  scheduleSummaryRefresh();
+});
 watch(searchQuery, () => {
   searchSeq += 1;
   searchBusy.value = false;
@@ -398,8 +410,8 @@ onMounted(async () => {
   } catch {
     /* 清理失败不挡进页 */
   }
-  await refreshSummaryStatus();
-  void warmupCatalog();
+  scheduleSummaryRefresh();
+  scheduleCatalogWarm(true);
 });
 onActivated(() => {
   void project.pruneStaleRecentProjects().then((pruned) => {
@@ -410,31 +422,100 @@ onActivated(() => {
     }
     return null;
   });
-  void warmupCatalog();
+  scheduleSummaryRefresh();
+  scheduleCatalogWarm();
 });
 onUnmounted(() => {
   if (searchDebounce) clearTimeout(searchDebounce);
+  if (summaryTimer) clearTimeout(summaryTimer);
+  if (catalogTimer) clearTimeout(catalogTimer);
 });
 
 function isActive(path) {
   return path && appState.projectRoot && path === appState.projectRoot;
 }
 
-async function refreshSummaryStatus() {
-  const roots = recentList.value.map((item) => item.path).filter(Boolean);
-  if (!roots.length) {
-    Object.keys(summaryByPath).forEach((k) => delete summaryByPath[k]);
-    return;
+// ---- 作品页重活调度 -------------------------------------------------------
+// 以前进入作品页 / 最近列表变化 / 情节总结都会同步跑
+// `trope_summary_status`（184 本，2~3s）和 `work_catalog_ensure`（~0.5s），
+// 主线程被占满，切页和点开作品都会卡。现在：按需 + 缓存 + 分批 + 延迟到渲染之后。
+const SUMMARY_TTL = 5 * 60 * 1000;
+const SUMMARY_BATCH = 24;
+const CATALOG_TTL = 5 * 60 * 1000;
+const catalogState = { sig: "", at: 0 };
+let summaryTimer = 0;
+let summarySeq = 0;
+let summaryBusy = false;
+let catalogTimer = 0;
+
+function recentSignature() {
+  return recentList.value.map((item) => item.path).join("\n");
+}
+
+function scheduleSummaryRefresh({ force = false } = {}) {
+  if (appState.activeNav !== "project") return;
+  if (summaryTimer) clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(() => {
+    summaryTimer = 0;
+    void refreshSummaryStatus({ force });
+  }, 150);
+}
+
+async function refreshSummaryStatus({ force = false } = {}) {
+  if (appState.activeNav !== "project") return;
+  if (summaryBusy) {
+    // 用户动作触发的强制刷新优先：取消上一轮，避免读旧状态
+    if (!force) return;
+    summarySeq += 1;
+    summaryBusy = false;
   }
+  const now = Date.now();
+  const roots = recentList.value.map((item) => item.path).filter(Boolean);
+  const targets = force
+    ? roots
+    : roots.filter((p) => {
+        const row = summaryByPath[p];
+        return !row || !row.__at || now - row.__at > SUMMARY_TTL;
+      });
+  if (!targets.length) return;
+  summaryBusy = true;
+  const seq = ++summarySeq;
   try {
-    const r = await project.listTropeSummaryStatus(roots);
-    Object.keys(summaryByPath).forEach((k) => delete summaryByPath[k]);
-    for (const row of (r && r.items) || []) {
-      if (row && row.root) summaryByPath[row.root] = row;
+    for (let i = 0; i < targets.length; i += SUMMARY_BATCH) {
+      if (seq !== summarySeq || appState.activeNav !== "project") return;
+      const batch = targets.slice(i, i + SUMMARY_BATCH);
+      const r = await project.listTropeSummaryStatus(batch);
+      if (seq !== summarySeq) return;
+      for (const row of (r && r.items) || []) {
+        if (!row || !row.root) continue;
+        summaryByPath[row.root] = { ...row, __at: Date.now() };
+      }
+      // 让出一帧，避免连续批次和渲染抢同一个线程
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   } catch {
-    /* ignore */
+    /* 忽略：下次进页会重试 */
+  } finally {
+    if (seq === summarySeq) summaryBusy = false;
   }
+}
+
+function scheduleCatalogWarm(force = false) {
+  if (appState.activeNav !== "project") return;
+  if (catalogTimer) clearTimeout(catalogTimer);
+  catalogTimer = setTimeout(() => {
+    catalogTimer = 0;
+    if (appState.activeNav !== "project") return;
+    const sig = recentSignature();
+    if (
+      !force &&
+      sig === catalogState.sig &&
+      Date.now() - catalogState.at < CATALOG_TTL
+    ) {
+      return;
+    }
+    void warmupCatalog();
+  }, 180);
 }
 
 function summaryStatus(path) {
@@ -540,7 +621,7 @@ async function onSummarizeTropes(item, ev) {
     if (!r.cancelled && Number(r.scanned || 0) === 0) {
       error.value = t("project.tropeSummaryEmpty");
     }
-    await refreshSummaryStatus();
+    await refreshSummaryStatus({ force: true });
   } catch (e) {
     error.value = String(e.message || e);
   }
@@ -549,7 +630,7 @@ async function onSummarizeTropes(item, ev) {
 async function onSummarizeAllPending() {
   if (isTropeScanBusy()) return;
   error.value = "";
-  await refreshSummaryStatus();
+  await refreshSummaryStatus({ force: true });
   const items = pendingSummaryItems.value.map((it) => ({
     path: it.path,
     title: it.title || "",
@@ -581,7 +662,7 @@ async function onSummarizeAllPending() {
   if (!ok) return;
   try {
     const r = await scanTropesQueue(items);
-    await refreshSummaryStatus();
+    await refreshSummaryStatus({ force: true });
     if (!r) return;
     if (r.cancelled) {
       appState.statusMessage = t("project.tropeSummaryAllCancelled", {
@@ -597,14 +678,14 @@ async function onSummarizeAllPending() {
     }
   } catch (e) {
     error.value = String(e.message || e);
-    await refreshSummaryStatus();
+    await refreshSummaryStatus({ force: true });
   }
 }
 
 async function onRescanAll() {
   if (isTropeScanBusy()) return;
   error.value = "";
-  await refreshSummaryStatus();
+  await refreshSummaryStatus({ force: true });
   const items = rescanAllItems.value.map((it) => ({
     path: it.path,
     title: it.title || "",
@@ -636,7 +717,7 @@ async function onRescanAll() {
   if (!ok) return;
   try {
     const r = await scanTropesQueue(items);
-    await refreshSummaryStatus();
+    await refreshSummaryStatus({ force: true });
     if (!r) return;
     if (r.cancelled) {
       appState.statusMessage = t("project.tropeSummaryAllCancelled", {
@@ -652,7 +733,7 @@ async function onRescanAll() {
     }
   } catch (e) {
     error.value = String(e.message || e);
-    await refreshSummaryStatus();
+    await refreshSummaryStatus({ force: true });
   }
 }
 
@@ -681,6 +762,8 @@ async function openByPath(path, opts = {}) {
       return;
     }
     appState.activeNav = "editor";
+    // 这本刚被写过，回作品页时重新取它的总结状态
+    delete summaryByPath[path];
     if (appState.chapterId) await project.loadChapter(appState.chapterId);
     void refreshSettings();
     void refreshStats();

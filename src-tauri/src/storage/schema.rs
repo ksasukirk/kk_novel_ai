@@ -6,6 +6,15 @@ use rusqlite::Connection;
 
 pub const STORAGE_VERSION: i32 = 1;
 
+/// 各库建表版本（写在 `PRAGMA user_version` 里，已有库不再重复跑 DDL）。
+/// 以后加表 / 改表时把对应常量 +1，旧库会在下次打开时自动补建。
+pub const APP_SCHEMA_VERSION: i64 = 1;
+pub const CHARACTERS_SCHEMA_VERSION: i64 = 1;
+pub const KB_SCHEMA_VERSION: i64 = 1;
+pub const LIBRARY_SCHEMA_VERSION: i64 = 1;
+pub const ACTIVITY_SCHEMA_VERSION: i64 = 1;
+pub const WORK_SCHEMA_VERSION: i64 = 1;
+
 pub fn init_app_schema(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(
         r#"

@@ -106,13 +106,30 @@ async function refresh() {
   } catch (e) {
     error.value = String(e.message || e);
     items.value = [];
+  } finally {
+    loreActivatedKey = loreRefreshKey();
   }
 }
+
+/** 设定页跨页刷新键：作品 / 类型 / 角色与情节版本没变就不重复拉全量 */
+function loreRefreshKey() {
+  return [
+    appState.projectRoot || "",
+    (appState.project && appState.project.kind) || "",
+    Number(appState.castRevision) || 0,
+    Number(appState.tropeRevision) || 0,
+  ].join("|");
+}
+
+let loreActivatedKey = "";
 
 watch(() => appState.projectRoot, refresh);
 watch(() => appState.project && appState.project.kind, refresh);
 onMounted(refresh);
-onActivated(refresh);
+onActivated(() => {
+  if (loreRefreshKey() === loreActivatedKey) return;
+  void refresh();
+});
 
 function linksToText(links) {
   return (links || [])
