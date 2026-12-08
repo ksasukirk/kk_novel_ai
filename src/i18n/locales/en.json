@@ -11,7 +11,7 @@
     "maximize": "Maximize",
     "close": "Close",
     "mainNav": "Main navigation",
-    "more": "More",
+    "menu": "Menu",
     "conflictTitle": "External write conflict",
     "conflictBody": "This chapter has unsaved edits. CLI or another writer wants to overwrite. Choose:",
     "keepLocal": "Keep local",
@@ -34,18 +34,7 @@
     "settings": "Settings",
     "prompts": "Prompts",
     "plan": "Plan",
-    "loreHub": "Lore",
-    "more": "More"
-  },
-  "more": {
-    "title": "More tools",
-    "intro": "Imports, analytics, chat and settings live here, outside the writing flow.",
-    "hintKnowledge": "Import TXT, build a knowledge base, distill",
-    "hintChat": "Chat about lore and scenes without touching chapters",
-    "hintAnalytics": "Usage, balance and spending trends",
-    "hintLog": "Generation history and exports",
-    "hintPrompts": "Edit the built-in writing prompts",
-    "hintSettings": "Models, language, interface mode and updates"
+    "loreHub": "Lore"
   },
   "flow": {
     "contractNone": "No chapter contract",
@@ -204,7 +193,7 @@
     "introDesktop": "Connect to LM Studio Local Server (default http://127.0.0.1:1234/v1). Writing / analysis / embedding use separate slots.",
     "autoSave": "Changes save automatically.",
     "uiModeTitle": "Interface mode",
-    "uiModeHint": "Longform mode keeps Works / Plan / Write / Lore / More. Full mode shows every page. Switch anytime; data is untouched.",
+    "uiModeHint": "Longform mode keeps Works / Plan / Write / Lore, with Knowledge / Prompts / Chat / Analytics / Log listed directly in the sidebar. Full mode shows every page. Switch anytime; data is untouched.",
     "uiModeLongform": "Longform mode",
     "uiModeFull": "Full mode",
     "promptsTitle": "Prompts",

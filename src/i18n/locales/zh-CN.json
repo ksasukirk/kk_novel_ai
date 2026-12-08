@@ -11,7 +11,7 @@
     "maximize": "最大化",
     "close": "关闭",
     "mainNav": "主导航",
-    "more": "更多",
+    "menu": "菜单",
     "conflictTitle": "外部写入冲突",
     "conflictBody": "当前章节有未保存编辑，CLI / 外部写入想覆盖。请选择：",
     "keepLocal": "保留本地",
@@ -34,18 +34,7 @@
     "settings": "设置",
     "prompts": "提示词",
     "plan": "规划",
-    "loreHub": "设定",
-    "more": "更多"
-  },
-  "more": {
-    "title": "更多工具",
-    "intro": "导入、分析、对话和设置收在这里，不占写作主流程。",
-    "hintKnowledge": "导入 TXT、建知识库与蒸馏",
-    "hintChat": "和助手聊设定、桥段，不写章节",
-    "hintAnalytics": "用量、余额与花费趋势",
-    "hintLog": "生成履历与导出",
-    "hintPrompts": "编辑内置写作提示词",
-    "hintSettings": "模型、语言、界面模式与更新"
+    "loreHub": "设定"
   },
   "flow": {
     "contractNone": "未生成合同",
@@ -204,7 +193,7 @@
     "introDesktop": "对接 LM Studio Local Server（默认 http://127.0.0.1:1234/v1）。写作 / 分析 / Embedding 分槽。",
     "autoSave": "参数修改后会自动保存。",
     "uiModeTitle": "界面模式",
-    "uiModeHint": "长篇模式只保留作品 / 规划 / 写作 / 设定 / 更多；完整模式显示全部页面。随时可切换，不影响数据。",
+    "uiModeHint": "长篇模式保留作品 / 规划 / 写作 / 设定，知识库 / 提示词 / 对话 / 分析 / 日志直接列在侧栏；完整模式显示全部页面。随时可切换，不影响数据。",
     "uiModeLongform": "长篇模式",
     "uiModeFull": "完整模式",
     "promptsTitle": "提示词",

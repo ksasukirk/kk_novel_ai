@@ -6,14 +6,14 @@
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | `0.2.79`（`package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json` 同步；`0.2.80` 收尾中） |
+| 当前版本 | `0.2.82`（`package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json` 同步） |
 | 标识符 | `com.kk.kk-novel-ai` |
 | 仓库 | [https://github.com/ksasukirk/kk_novel_ai](https://github.com/ksasukirk/kk_novel_ai) |
 | 作者 | kk |
 
 文档：当前 TODO [`docs/todo-0.2.80.md`](docs/todo-0.2.80.md) · 模块分析 [`docs/project-analysis-0.2.78.md`](docs/project-analysis-0.2.78.md) · 里程碑 [`docs/todo.md`](docs/todo.md) · 模型与 CLI [`docs/lmstudio.md`](docs/lmstudio.md) · 变更 [`CHANGELOG.md`](CHANGELOG.md)
 
-**0.2.80 收尾中**：侧栏新增「长篇 / 完整」两种界面模式；规划、设定、更多收成三中心；写作页可按合同一键写本章，并可查看/恢复章节历史、搜索全书；AI 大纲 / 设定助手可预览、逐条勾选、撤销并显示费用；长篇流水线已下沉 Rust，GUI / RPC / CLI 共用 `longform_run_chapter`；导入新增 EPUB，导出新增 Markdown / DOCX；更新包带 SHA-256 校验；`gen_log` 增加保留策略；新增 GitHub Actions 与三语检查脚本。
+**0.2.80 收尾中**：侧栏新增「长篇 / 完整」两种界面模式；规划、设定收成两中心，知识库 / 提示词 / 对话 / 分析 / 日志直接进左侧导航；写作页可按合同一键写本章，并可查看/恢复章节历史、搜索全书；AI 大纲 / 设定助手可预览、逐条勾选、撤销并显示费用；长篇流水线已下沉 Rust，GUI / RPC / CLI 共用 `longform_run_chapter`；导入新增 EPUB，导出新增 Markdown / DOCX；更新包带 SHA-256 校验；`gen_log` 增加保留策略；新增 GitHub Actions 与三语检查脚本。
 
 **持续优化**：欢迎在 [Issues](https://github.com/ksasukirk/kk_novel_ai/issues) 提建议，或直接向作者反馈。合理诉求会尽量排进后续迭代（见 [`docs/todo.md`](docs/todo.md) 与本文第 11 节）。
 

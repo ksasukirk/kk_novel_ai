@@ -11,7 +11,7 @@
     "maximize": "最大化",
     "close": "閉じる",
     "mainNav": "メインナビ",
-    "more": "その他",
+    "menu": "メニュー",
     "conflictTitle": "外部書き込みの衝突",
     "conflictBody": "この章に未保存の編集があります。CLI などの上書きをどうしますか。",
     "keepLocal": "ローカルを残す",
@@ -34,18 +34,7 @@
     "settings": "設定",
     "prompts": "プロンプト",
     "plan": "計画",
-    "loreHub": "設定",
-    "more": "その他"
-  },
-  "more": {
-    "title": "その他のツール",
-    "intro": "取り込み・分析・対話・設定はここにまとめ、執筆の流れを邪魔しません。",
-    "hintKnowledge": "TXT 取り込み、ナレッジ作成と蒸留",
-    "hintChat": "章を書かずに設定や場面を相談",
-    "hintAnalytics": "使用量・残高・費用の推移",
-    "hintLog": "生成履歴と書き出し",
-    "hintPrompts": "内蔵の執筆プロンプトを編集",
-    "hintSettings": "モデル・言語・画面モード・更新"
+    "loreHub": "設定"
   },
   "flow": {
     "contractNone": "章契約なし",
@@ -204,7 +193,7 @@
     "introDesktop": "LM Studio Local Server（既定 http://127.0.0.1:1234/v1）に接続します。執筆 / 分析 / Embedding は別スロットです。",
     "autoSave": "変更は自動保存されます。",
     "uiModeTitle": "画面モード",
-    "uiModeHint": "長編モードは 作品 / 計画 / 執筆 / 設定 / その他 のみ。完全モードは全ページを表示します。いつでも切替でき、データは変わりません。",
+    "uiModeHint": "長編モードは 作品 / 計画 / 執筆 / 設定 に加え、ナレッジ / プロンプト / 対話 / 分析 / ログ をサイドバーに直接表示します。完全モードは全ページを表示します。いつでも切替でき、データは変わりません。",
     "uiModeLongform": "長編モード",
     "uiModeFull": "完全モード",
     "promptsTitle": "プロンプト",

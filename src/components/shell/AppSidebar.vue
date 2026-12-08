@@ -38,19 +38,20 @@ defineEmits(["select", "toggle-theme"]);
       </div>
 
       <nav class="sidebar-nav">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          type="button"
-          class="nav-pill"
-          :class="activeId === tab.id ? 'nav-pill-active' : ''"
-          :title="tab.label"
-          @click="$emit('select', tab)"
-        >
-          <span class="nav-glyph" :data-icon="tab.id" aria-hidden="true"></span>
-          <span v-if="mode !== 'compact'" class="nav-label">{{ tab.label }}</span>
-          <span v-if="mode !== 'compact'" class="nav-indicator" aria-hidden="true"></span>
-        </button>
+        <template v-for="tab in tabs" :key="tab.id">
+          <div v-if="tab.groupStart" class="nav-divider" aria-hidden="true"></div>
+          <button
+            type="button"
+            class="nav-pill"
+            :class="activeId === tab.id ? 'nav-pill-active' : ''"
+            :title="tab.label"
+            @click="$emit('select', tab)"
+          >
+            <span class="nav-glyph" :data-icon="tab.id" aria-hidden="true"></span>
+            <span v-if="mode !== 'compact'" class="nav-label">{{ tab.label }}</span>
+            <span v-if="mode !== 'compact'" class="nav-indicator" aria-hidden="true"></span>
+          </button>
+        </template>
       </nav>
 
       <div class="sidebar-foot">
@@ -205,6 +206,21 @@ defineEmits(["select", "toggle-theme"]);
   align-items: center;
 }
 
+/* 写作流程 / 工具两组之间的细分隔线 */
+.nav-divider {
+  height: 1px;
+  margin: 6px 8px 2px;
+  border-radius: 999px;
+  background: var(--divider);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.sidebar-inner.is-compact .nav-divider {
+  width: 24px;
+  margin: 6px auto 2px;
+}
+
 .nav-glyph {
   width: 16px;
   height: 16px;
@@ -299,11 +315,6 @@ defineEmits(["select", "toggle-theme"]);
 .nav-glyph[data-icon="chat"] {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E");
-}
-
-.nav-glyph[data-icon="more"] {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='5' cy='12' r='2'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Ccircle cx='19' cy='12' r='2'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='5' cy='12' r='2'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Ccircle cx='19' cy='12' r='2'/%3E%3C/svg%3E");
 }
 
 .nav-label {

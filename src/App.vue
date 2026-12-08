@@ -31,7 +31,6 @@ const OutlineView = defineAsyncComponent(() => import("./views/OutlineView.vue")
 const LongformView = defineAsyncComponent(() => import("./views/LongformView.vue"));
 const PlanningView = defineAsyncComponent(() => import("./views/PlanningView.vue"));
 const LoreHubView = defineAsyncComponent(() => import("./views/LoreHubView.vue"));
-const MoreView = defineAsyncComponent(() => import("./views/MoreView.vue"));
 const LoreView = defineAsyncComponent(() => import("./views/LoreView.vue"));
 const CharacterRosterView = defineAsyncComponent(
   () => import("./views/CharacterRosterView.vue")
@@ -96,9 +95,20 @@ const FULL_TAB_IDS = [
   "log",
   "prompts",
 ];
-/** 长篇模式：作品 / 规划 / 写作 / 设定 / 更多 */
-const LONGFORM_TAB_IDS = ["project", "plan", "editor", "loreHub", "more"];
-const UTILITY_TAB_IDS = new Set(["knowledge", "chat", "analytics", "log", "settings", "prompts"]);
+/** 长篇模式：写作流程 + 常用工具直接平铺在侧栏（不再有「更多」中转页） */
+const LONGFORM_TAB_IDS = [
+  "project",
+  "plan",
+  "editor",
+  "loreHub",
+  "knowledge",
+  "prompts",
+  "chat",
+  "analytics",
+  "log",
+];
+/** 长篇模式侧栏：从「知识库」起是工具组，与写作流程之间加分隔线 */
+const LONGFORM_FIRST_TOOL_TAB = "knowledge";
 const SETTING_TAB_IDS = new Set(["characters", "lore", "story", "tropes"]);
 
 appState.uiMode = readUiMode();
@@ -135,8 +145,6 @@ watch(
         appState.activeNav = appState.planTab === "engine" ? "longform" : "outline";
       } else if (nav === "loreHub") {
         appState.activeNav = appState.loreTab || "characters";
-      } else if (nav === "more") {
-        appState.activeNav = "settings";
       }
     }
   }
@@ -153,7 +161,11 @@ const bottomPrimaryIds = computed(() =>
 
 const sidebarTabs = computed(() => {
   void locale.value;
-  return sidebarTabIds.value.map((id) => ({ id, label: t(`nav.${id}`) }));
+  return sidebarTabIds.value.map((id) => ({
+    id,
+    label: t(`nav.${id}`),
+    groupStart: appState.uiMode !== "full" && id === LONGFORM_FIRST_TOOL_TAB,
+  }));
 });
 const bottomPrimary = computed(() => {
   void locale.value;
@@ -166,8 +178,6 @@ const sidebarActiveId = computed(() => {
   if (appState.uiMode === "full") return id;
   if (id === "plan" || id === "outline" || id === "longform") return "plan";
   if (id === "loreHub" || SETTING_TAB_IDS.has(id)) return "loreHub";
-  if (id === "settings") return "settings";
-  if (id === "more" || UTILITY_TAB_IDS.has(id)) return "more";
   return id;
 });
 
@@ -175,7 +185,6 @@ const navViews = {
   project: ProjectHome,
   plan: PlanningView,
   loreHub: LoreHubView,
-  more: MoreView,
   knowledge: KnowledgeHome,
   story: StoryView,
   outline: OutlineView,
@@ -193,7 +202,7 @@ const navViews = {
 
 const navComponent = computed(() => navViews[appState.activeNav] || ProjectHome);
 
-const ALL_TAB_IDS = [...FULL_TAB_IDS, "plan", "loreHub", "more", "settings"];
+const ALL_TAB_IDS = [...FULL_TAB_IDS, "plan", "loreHub", "settings"];
 
 const titleSuffix = computed(() => {
   void locale.value;
@@ -215,7 +224,10 @@ const pageTitle = computed(() => {
   return ALL_TAB_IDS.includes(appState.activeNav) ? t(`nav.${appState.activeNav}`) : t("nav.project");
 });
 
-const moreActive = computed(() => sidebarActiveId.value === "more");
+/** 移动端底栏「菜单」高亮：抽屉打开，或当前页不在底栏主入口里 */
+const menuActive = computed(
+  () => sidebarDrawerOpen.value || !bottomPrimaryIds.value.includes(appState.activeNav)
+);
 
 const effectiveSidebarMode = computed(() => {
   if (mobileUx.value) return sidebarDrawerOpen.value ? "expanded" : "closed";
@@ -225,10 +237,9 @@ const effectiveSidebarMode = computed(() => {
 const sidebarMenuTitle = computed(() => sidebarToggleTitle(effectiveSidebarMode.value));
 
 function setActiveNav(tab) {
-  // 设定中心 / 更多 / 角色定义 / 设定：全局入口，不强制先开写作工程
+  // 设定 / 工具类入口：全局可达，不强制先开写作工程
   if (
     tab.id === "loreHub" ||
-    tab.id === "more" ||
     tab.id === "settings" ||
     tab.id === "lore" ||
     tab.id === "characters" ||
@@ -256,7 +267,7 @@ function setActiveNav(tab) {
   if (mobileUx.value) sidebarDrawerOpen.value = false;
 }
 
-function openMoreDrawer() {
+function openMenuDrawer() {
   sidebarDrawerOpen.value = true;
 }
 
@@ -497,7 +508,6 @@ onUnmounted(() => {
               appState.activeNav === 'chat' ||
               appState.activeNav === 'plan' ||
               appState.activeNav === 'loreHub' ||
-              appState.activeNav === 'more' ||
               appState.activeNav === 'editor',
           }"
         >
@@ -523,10 +533,10 @@ onUnmounted(() => {
       <button
         type="button"
         class="bottom-nav-item"
-        :class="{ active: moreActive || sidebarDrawerOpen }"
-        @click="openMoreDrawer"
+        :class="{ active: menuActive }"
+        @click="openMenuDrawer"
       >
-        {{ $t("app.more") }}
+        {{ $t("app.menu") }}
       </button>
     </nav>
 
