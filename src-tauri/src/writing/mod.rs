@@ -680,22 +680,13 @@ fn character_gender_lock(project: &project::NovelProject, lore: &[&LoreEntry]) -
                 }
             })
             .or_else(|| {
-                // 大纲：角色名出现在「女生/女孩」语境，或大纲写明女体部位且点名该角色
+                // 大纲：角色名出现在「女生/女孩」语境时判为女性
                 if !outline.contains(title) {
                     return None;
                 }
                 if outline.contains(&format!("女生{title}"))
                     || outline.contains(&format!("女孩{title}"))
                     || outline.contains(&format!("小学女生{title}"))
-                    || outline.contains(&format!("{title}让"))
-                        && (outline.contains("乳房")
-                            || outline.contains("小穴")
-                            || outline.contains("阴蒂")
-                            || outline.contains("女生"))
-                {
-                    return Some("女".into());
-                }
-                if outline.contains("女生") || outline.contains("女孩") || outline.contains("乳房")
                 {
                     return Some("女".into());
                 }
@@ -715,7 +706,7 @@ fn character_gender_lock(project: &project::NovelProject, lore: &[&LoreEntry]) -
         );
     }
     if lines.is_empty() {
-        "（无额外性别锁；仍遵守「女角色女体」解剖规则）".into()
+        "（无额外性别锁）".into()
     } else {
         lines.join("\n")
     }
@@ -1953,7 +1944,7 @@ pub fn assemble_messages_with_scores(
                     WritingTask::Consistency => {
                         "你是小说设定审查助手，输出问题列表。".into()
                     }
-                    _ => "你是本地小说创作助手，严格遵循用户模板中的硬规则。动作主体必须清晰：谁对谁做什么、谁插入、谁射精、射在何处；禁止主宾颠倒或对白与动作矛盾。禁止复读循环。".into(),
+                    _ => "你是本地小说创作助手，严格遵循用户模板中的硬规则。动作主体必须清晰：谁对谁做了什么、结果落在谁身上；禁止主宾颠倒或对白与动作矛盾。禁止复读循环。".into(),
                 },
             },
             ChatMessage {

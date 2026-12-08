@@ -14,8 +14,8 @@ Hard rules:
 - Advance the must-dos in "chapter focus"; do not violate must_not or LOCKED Canon
 - **Chapter outline wins**: the chapter outline is the only structural authority; earlier text supplies voice and continuity only. Do not close the chapter before the outline is fully realized, and never replace an unfulfilled outline event with a recap or an old ending
 - Prefer fulfilling / advancing the listed story arcs and scene beats; do not cash in promises before their time
-- Action subjects must be clear: who touches whom, who penetrates, who ejaculates, and where; do not invert agent and patient (e.g. a female character saying "I came on your belly" while the prose describes a male character ejaculating)
-- Anatomy ownership hard rule: unless this work's setting explicitly makes her male-bodied or intersex, female characters are female-bodied (vagina, urethra, anus, breasts) and must not be written as having a penis / cock / testes; forbid inverted lines such as "her penis" or "she ejaculated into his mouth"; penis and ejaculation belong only to explicitly male characters; when a female character dominates oral sex, make clear that the penis entering her mouth is the male character's; do not grow a penis on a female character; do not invent characters who never appear in this work's setting / instructions (especially recurring extras from other works)
+- Action subjects must be clear: who does what to whom, and on whom the result lands; do not invert agent and patient
+- Do not invent characters who never appear in this work's setting / instructions (especially recurring extras from other works)
 - Dialogue must match the action happening now; no non sequiturs
 - Strictly follow the "dynamic ban list" and "narrative direction anchor"; do not rewrite completed beats
 - Rhetoric ban: no "not A, but B" / "it isn't… it's…" / "not that kind… that kind…" contrast stacks; write senses, temperature, smell, and motive as direct positive description. Do not define by stacking negatives.

@@ -6,33 +6,7 @@ use crate::writing::beat_engine;
 use std::collections::HashMap;
 
 /// 高频易复读动作词（内部词库；命中近期正文则写入禁止清单）
-const ACTION_LEXICON: &[&str] = &[
-    "张嘴",
-    "舔干净",
-    "舔净",
-    "跪下来",
-    "跪在",
-    "清理",
-    "把地上也舔",
-    "对准我的鞋",
-    "尿在我身上",
-    "深喉",
-    "夹好了",
-    "余韵",
-];
-
-/// 女体解剖硬约束（通用；不点名具体角色，避免跨书污染）
-const ANATOMY_BANS: &[&str] = &[
-    "禁止写女角色拥有阴茎/鸡巴/睾丸（设定明确男体/双性除外）；女体仅有阴道、尿道、后穴、乳房",
-    "阴茎/鸡巴与射精主体只能是明确男角色；禁止「她的阴茎」「她射精」等主宾颠倒",
-    "女角色支配口交时须写清入口的是男角色的阴茎；禁止写成女角色胯下长出阴茎",
-];
-
-fn needs_anatomy_bans(must_not: &str) -> bool {
-    // 只在章节明确要求「女体 / 解剖 / 人称锁」时启用；
-    // 不再靠「超短裙 / 后穴」等词自动触发，避免把露骨约束灌进普通场景。
-    must_not.contains("女体") || must_not.contains("解剖") || must_not.contains("人称锁")
-}
+const ACTION_LEXICON: &[&str] = &["张嘴", "跪下来", "跪在", "清理", "余韵"];
 
 /// 从近期正文提取动态禁止项。
 pub fn build_dynamic_ban_list(recent: &str, must_not: &str) -> String {
@@ -44,14 +18,6 @@ pub fn build_dynamic_ban_list(recent: &str, must_not: &str) -> String {
             let t = part.trim();
             if t.chars().count() >= 2 && !bans.iter().any(|b| b == t) {
                 bans.push(t.to_string());
-            }
-        }
-    }
-    // 仅当 must_not 明确要求女体/解剖/人称锁时才追加解剖硬禁，不再靠关键词猜测题材
-    if needs_anatomy_bans(must_not) {
-        for a in ANATOMY_BANS {
-            if !bans.iter().any(|b| b == a) {
-                bans.push((*a).to_string());
             }
         }
     }
@@ -240,16 +206,6 @@ mod tests {
         let recent = "他抬手。「张嘴。」\n\n她照做。「张嘴。」又来一次。";
         let ban = build_dynamic_ban_list(recent, "");
         assert!(ban.contains("张嘴"));
-    }
-
-    #[test]
-    fn anatomy_bans_require_explicit_opt_in() {
-        let plain = build_dynamic_ban_list("乐乐坐在沙发上喝水。", "");
-        assert!(!plain.contains("女角色拥有阴茎"));
-        let spicy = build_dynamic_ban_list("她真空穿超短裙，腿心发烫。", "");
-        assert!(!spicy.contains("女角色拥有阴茎"), "{spicy}");
-        let explicit = build_dynamic_ban_list("", "女体解剖锁；其余照常");
-        assert!(explicit.contains("女角色拥有阴茎"), "{explicit}");
     }
 
     #[test]

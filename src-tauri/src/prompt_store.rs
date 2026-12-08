@@ -453,4 +453,39 @@ mod tests {
             );
         }
     }
+
+    /// 内置提示词里不写露骨解剖 / 性行为规则。
+    #[test]
+    fn builtin_prompts_stay_clean() {
+        const BANNED: &[&str] = &[
+            "阴茎",
+            "阴道",
+            "尿道",
+            "后穴",
+            "射精",
+            "鸡巴",
+            "睾丸",
+            "陰茎",
+            "膣",
+            "ペニス",
+            "penis",
+            "vagina",
+            "urethra",
+            "ejaculat",
+            "testes",
+            "cock",
+        ];
+        for loc in ["zh-CN", "en", "ja"] {
+            for info in PROMPTS {
+                let text = prompt_i18n::builtin_prompt_in_locale(info.name, loc).to_lowercase();
+                for word in BANNED {
+                    assert!(
+                        !text.contains(&word.to_lowercase()),
+                        "{loc}/{} 含露骨用语 {word}",
+                        info.name
+                    );
+                }
+            }
+        }
+    }
 }
