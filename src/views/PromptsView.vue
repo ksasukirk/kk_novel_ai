@@ -3,7 +3,7 @@
   代码路径: kk_novel_ai/src/views/PromptsView.vue
 -->
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { appState } from "../stores/appState.js";
 import { t, UI_LOCALES } from "../i18n/index.js";
 import {
@@ -15,7 +15,7 @@ import {
 import { appConfirm } from "../services/confirmDialog.js";
 import { toastError, toastSuccess } from "../services/toast.js";
 
-const locale = ref(appState.settings?.writing_locale || "zh-CN");
+const locale = ref(normalizeLocale(appState.settings?.writing_locale));
 const rows = ref([]);
 const query = ref("");
 const selected = ref("");
@@ -23,6 +23,15 @@ const detail = ref(null);
 const draft = ref("");
 const loading = ref(false);
 const saving = ref(false);
+/** 列表加载失败时直接显示错误与重试，避免整页空白 */
+const loadError = ref("");
+/** 用户手动切过语言后，不再跟随写作语言自动切换 */
+const localeTouched = ref(false);
+
+function normalizeLocale(raw) {
+  const v = String(raw || "").trim();
+  return UI_LOCALES.some((loc) => loc.id === v) ? v : "zh-CN";
+}
 
 const dirty = computed(
   () => !!detail.value && draft.value !== (detail.value.effective_text || "")
@@ -78,18 +87,40 @@ const current = computed(
   () => rows.value.find((r) => r.name === selected.value) || null
 );
 
+const overrideCount = computed(() => rows.value.filter((r) => r.overridden).length);
+
 const charCount = computed(() => [...draft.value].length);
 
 async function loadList(prefer = "") {
   loading.value = true;
+  loadError.value = "";
   try {
     rows.value = await listPrompts(locale.value);
     const name =
       prefer && rows.value.some((r) => r.name === prefer)
         ? prefer
         : (rows.value[0] && rows.value[0].name) || "";
-    if (name) await loadDetail(name);
+    if (name) {
+      try {
+        await loadDetail(name);
+      } catch (e) {
+        // 列表已拿到，单条详情失败只提示，不清空列表。
+        detail.value = null;
+        draft.value = "";
+        selected.value = "";
+        toastError(String(e.message || e));
+      }
+    } else {
+      selected.value = "";
+      detail.value = null;
+      draft.value = "";
+    }
   } catch (e) {
+    rows.value = [];
+    selected.value = "";
+    detail.value = null;
+    draft.value = "";
+    loadError.value = String(e.message || e);
     toastError(String(e.message || e));
   } finally {
     loading.value = false;
@@ -98,8 +129,10 @@ async function loadList(prefer = "") {
 
 async function loadDetail(name) {
   if (!name) return;
-  detail.value = await getPrompt(name, locale.value);
-  draft.value = detail.value ? detail.value.effective_text : "";
+  const res = await getPrompt(name, locale.value);
+  if (!res) throw new Error(t("prompts.loadFailed", { msg: name }));
+  detail.value = res;
+  draft.value = res.effective_text || "";
   selected.value = name;
 }
 
@@ -122,7 +155,7 @@ async function selectPrompt(name) {
 }
 
 async function onLocaleChange(e) {
-  const next = e.target.value;
+  const next = normalizeLocale(e.target.value);
   if (dirty.value) {
     const ok = await appConfirm(t("prompts.discardQ"), {
       title: t("prompts.discardTitle"),
@@ -135,8 +168,11 @@ async function onLocaleChange(e) {
       return;
     }
   }
+  localeTouched.value = true;
   locale.value = next;
   selected.value = "";
+  detail.value = null;
+  draft.value = "";
   await loadList();
 }
 
@@ -145,11 +181,13 @@ async function onSave() {
   saving.value = true;
   try {
     const res = await savePrompt(detail.value.name, locale.value, draft.value);
+    if (!res) throw new Error(t("prompts.loadFailed", { msg: detail.value.name }));
     detail.value = res;
-    draft.value = res.effective_text;
+    draft.value = res.effective_text || "";
     const name = res.name;
     rows.value = await listPrompts(locale.value);
     selected.value = name;
+    loadError.value = "";
     toastSuccess(t("prompts.saved"));
   } catch (e) {
     toastError(String(e.message || e));
@@ -170,8 +208,9 @@ async function onReset() {
   saving.value = true;
   try {
     const res = await resetPrompt(detail.value.name, locale.value);
+    if (!res) throw new Error(t("prompts.loadFailed", { msg: detail.value.name }));
     detail.value = res;
-    draft.value = res.effective_text;
+    draft.value = res.effective_text || "";
     rows.value = await listPrompts(locale.value);
     toastSuccess(t("prompts.resetDone"));
   } catch (e) {
@@ -193,6 +232,21 @@ function onKeydown(e) {
   }
 }
 
+// 设置加载晚于页面挂载时，跟随写作语言；用户手动切过语言后不再跟随。
+watch(
+  () => appState.settings?.writing_locale,
+  (raw) => {
+    if (localeTouched.value || dirty.value) return;
+    const next = normalizeLocale(raw);
+    if (!next || next === locale.value) return;
+    locale.value = next;
+    selected.value = "";
+    detail.value = null;
+    draft.value = "";
+    void loadList();
+  }
+);
+
 onMounted(() => loadList());
 </script>
 
@@ -200,6 +254,15 @@ onMounted(() => loadList());
   <section class="panel prompts-panel">
     <h1 class="panel-heading">{{ $t("prompts.title") }}</h1>
     <p class="muted">{{ $t("prompts.intro") }}</p>
+
+    <div v-if="loadError" class="prompt-load-error" role="alert">
+      <span class="prompt-load-error-text">
+        {{ $t("prompts.loadFailed", { msg: loadError }) }}
+      </span>
+      <button type="button" class="app-btn" :disabled="loading" @click="loadList(selected)">
+        {{ $t("prompts.retry") }}
+      </button>
+    </div>
 
     <div class="prompts-toolbar">
       <div class="field prompts-locale">
@@ -225,6 +288,12 @@ onMounted(() => loadList());
 
     <div class="prompts-layout">
       <aside class="prompts-list" :aria-busy="loading">
+        <div v-if="rows.length" class="prompts-list-head">
+          <span>{{ $t("prompts.count", { n: rows.length }) }}</span>
+          <span v-if="overrideCount" class="badge badge-over">
+            {{ $t("prompts.overriddenCount", { n: overrideCount }) }}
+          </span>
+        </div>
         <div v-for="group in groupedRows" :key="group.group" class="prompt-group">
           <div class="prompt-group-title">{{ group.group }}</div>
           <button
@@ -292,6 +361,10 @@ onMounted(() => loadList());
           <span class="muted prompt-save-hint">{{ $t("prompts.saveHint") }}</span>
         </div>
       </div>
+
+      <div v-else-if="!loading" class="prompts-editor prompts-editor-empty">
+        <p class="muted">{{ $t("prompts.pickHint") }}</p>
+      </div>
     </div>
   </section>
 </template>
@@ -307,6 +380,25 @@ onMounted(() => loadList());
   gap: 12px;
   flex-wrap: wrap;
   margin: 14px 0 16px;
+}
+
+.prompt-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.prompt-load-error-text {
+  min-width: 0;
+  word-break: break-word;
 }
 
 .prompts-locale {
@@ -353,11 +445,21 @@ onMounted(() => loadList());
 }
 
 .prompts-list {
-  max-height: 68vh;
+  max-height: 62vh;
   overflow: auto;
   padding: 8px;
   border-radius: 14px;
   background: var(--surface-2, rgba(127, 127, 127, 0.08));
+}
+
+.prompts-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 8px 8px;
+  font-size: 12px;
+  color: var(--muted, #666);
 }
 
 .prompt-group + .prompt-group {
@@ -433,6 +535,12 @@ onMounted(() => loadList());
   gap: 10px;
 }
 
+.prompts-editor-empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 40vh;
+}
+
 .prompt-head {
   display: flex;
   justify-content: space-between;
@@ -495,7 +603,7 @@ onMounted(() => loadList());
 
 .prompt-textarea {
   width: 100%;
-  min-height: 48vh;
+  min-height: 36vh;
   resize: vertical;
   padding: 12px 14px;
   border-radius: 12px;

@@ -388,4 +388,69 @@ mod tests {
             );
         }
     }
+
+    /// 每种语言都要有内置模板，否则提示词页会显示空内容。
+    #[test]
+    fn all_prompts_resolve_for_every_locale() {
+        for info in PROMPTS {
+            for loc in ["zh-CN", "en", "ja"] {
+                let text = prompt_i18n::builtin_prompt_in_locale(info.name, loc);
+                assert!(
+                    !text.trim().is_empty(),
+                    "missing builtin prompt {loc}/{name}",
+                    loc = loc,
+                    name = info.name
+                );
+            }
+        }
+    }
+
+    /// `src-tauri/prompts/` 下的每个 md 都必须能在提示词页里编辑。
+    #[test]
+    fn every_prompt_file_is_registered() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts");
+        let mut on_disk: Vec<String> = Vec::new();
+        for entry in std::fs::read_dir(&root).expect("prompts dir") {
+            let path = entry.expect("entry").path();
+            if path.is_file() && path.extension().map(|e| e == "md").unwrap_or(false) {
+                on_disk.push(path.file_name().unwrap().to_string_lossy().to_string());
+            }
+        }
+        on_disk.sort();
+        let mut registered: Vec<String> = PROMPTS.iter().map(|p| p.name.to_string()).collect();
+        registered.sort();
+        assert_eq!(
+            on_disk, registered,
+            "src-tauri/prompts 下的 md 与 PROMPTS 注册表不一致"
+        );
+    }
+
+    /// 内置模板的 en / ja 目录同样要有文件。
+    #[test]
+    fn every_prompt_file_has_translations() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts");
+        for info in PROMPTS {
+            for loc in ["en", "ja"] {
+                let path = root.join(loc).join(info.name);
+                assert!(path.is_file(), "缺少本地化模板: {}/{}", loc, info.name);
+            }
+        }
+    }
+
+    /// 列表要覆盖注册表里的全部提示词，并带出默认文本与变量。
+    #[test]
+    fn list_returns_every_prompt() {
+        for loc in ["zh-CN", "en", "ja"] {
+            let rows = list(loc).expect("list prompts");
+            assert_eq!(rows.len(), PROMPTS.len(), "locale={loc}");
+            assert!(
+                rows.iter().all(|r| r.default_chars > 0),
+                "locale={loc} 存在空内置模板"
+            );
+            assert!(
+                rows.iter().any(|r| !r.variables.is_empty()),
+                "locale={loc} 未解析出任何变量"
+            );
+        }
+    }
 }

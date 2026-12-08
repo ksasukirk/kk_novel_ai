@@ -53,6 +53,15 @@ for (const name of locales) {
     console.error(`  空值 ${empty.length} 个:`);
     for (const key of empty.slice(0, 20)) console.error(`    - ${key}`);
   }
+  // vue-i18n 不支持嵌套占位符：消息里出现 {{ }} 会在生产构建渲染时直接抛错（整页空白）。
+  const nested = [...map.entries()]
+    .filter(([, value]) => typeof value === "string" && value.includes("{{"))
+    .map(([key]) => key);
+  if (nested.length) {
+    failed = true;
+    console.error(`  嵌套占位符 {{ }} ${nested.length} 个（改为单花括号 {name} 或用文字描述）:`);
+    for (const key of nested.slice(0, 20)) console.error(`    - ${key}`);
+  }
 }
 
 if (failed) {
