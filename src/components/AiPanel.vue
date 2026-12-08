@@ -1467,10 +1467,19 @@ function onToggleLayout() {
   display: contents;
 }
 .ai-panel-root[data-layout="float"] {
-  display: block;
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
   width: 100%;
+  min-height: 0;
+  /* 浮条最高不超过编辑器可用高度，超出部分由 ai-float-extra 内部滚动 */
+  max-height: calc(100% - 10px);
+  overflow: hidden;
   pointer-events: auto;
+}
+.ai-panel-root[data-layout="float"] > .ai-float {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .ai-panel-root[data-layout="dock"] {
   display: flex;
@@ -1822,12 +1831,21 @@ function onToggleLayout() {
   border-radius: 14px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08), var(--shadow-sm, none);
   z-index: 12;
+  /* 浮条展开后内容可能高于编辑器可用高度：限制总高，让中部滚动，底栏始终可见 */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 .ai-float.is-busy {
   padding-top: 5px;
   padding-bottom: 4px;
 }
 .ai-float-extra {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   margin-bottom: 6px;
   padding-bottom: 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
@@ -1869,6 +1887,7 @@ function onToggleLayout() {
   display: flex;
   align-items: flex-end;
   gap: 6px;
+  flex-shrink: 0;
 }
 .ai-float-task-wrap {
   flex: 0 0 auto;
@@ -1948,6 +1967,7 @@ function onToggleLayout() {
   gap: 6px 8px;
   margin-top: 4px;
   min-height: 20px;
+  flex-shrink: 0;
   overflow: hidden;
 }
 .ai-float-foot .tip {
