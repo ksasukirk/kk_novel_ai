@@ -33,7 +33,8 @@ pub fn gen_log_path() -> AppResult<PathBuf> {
     Ok(app_data_dir()?.join("gen_log.jsonl"))
 }
 
-/// 用户可编辑的提示词覆盖目录：`{app_data}/prompts/{locale}/{name}.md`
+/// 用户可编辑的提示词覆盖目录：`{app_data}/prompts/zh-CN/{name}.md`
+/// （英文 / 日文的运行时翻译缓存在 `prompts/.i18n/<locale>/`）
 pub fn prompts_dir() -> AppResult<PathBuf> {
     let dir = app_data_dir()?.join("prompts");
     std::fs::create_dir_all(&dir)?;

@@ -1853,7 +1853,7 @@
   "prompts": {
     "title": "Prompt management",
     "intro": "Edit any built-in writing prompt here. Changes take effect on the next generation without restarting. Use \"Restore default\" to delete the override. Variables are wrapped in double braces (for example chapter_title) and filled by the program.",
-    "locale": "Locale",
+    "autoTranslate": "Built-in prompts are Chinese only. When the writing language is English or Japanese, they are translated and cached locally on first use; switching back to Chinese restores the originals immediately.",
     "search": "Search",
     "searchHint": "Search by name, title, or description",
     "builtin": "Built-in",

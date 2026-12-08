@@ -98,6 +98,7 @@ pub async fn translate_prose(
     chapter_id: &str,
 ) -> AppResult<(String, bool, usize)> {
     let locale = AppSettings::normalize_locale_code(locale);
+    crate::prompt_translate::ensure("body_translate.md", &locale).await;
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Err(AppError::t("errors.translateEmpty"));

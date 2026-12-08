@@ -4,7 +4,8 @@
 use crate::project::LoreEntry;
 
 /// 章摘要允许上限（超出视为把正文当摘要交回）
-pub const CHAPTER_SUMMARY_MAX_CHARS: usize = 400;
+/// 章末摘要上限：与提示词「120～250 字，禁止超过 250 字」一致。
+pub const CHAPTER_SUMMARY_MAX_CHARS: usize = 250;
 /// 章摘要建议下限（过短仍可用块笔记兜底）
 #[allow(dead_code)]
 pub const CHAPTER_SUMMARY_MIN_CHARS: usize = 80;
@@ -529,10 +530,6 @@ mod tests {
         for p in [
             include_str!("../../prompts/continue_chapter.md"),
             include_str!("../../prompts/continue_chapter_cache.md"),
-            include_str!("../../prompts/en/continue_chapter.md"),
-            include_str!("../../prompts/en/continue_chapter_cache.md"),
-            include_str!("../../prompts/ja/continue_chapter.md"),
-            include_str!("../../prompts/ja/continue_chapter_cache.md"),
         ] {
             assert!(!p.contains("乐乐"), "built-in persona leaked into prompt");
             assert!(
@@ -540,6 +537,20 @@ mod tests {
                 "built-in persona leaked into prompt"
             );
         }
+    }
+
+    #[test]
+    fn continue_prompt_variants_share_the_same_rules() {
+        fn rules(text: &str) -> Vec<String> {
+            text.lines()
+                .map(|l| l.trim())
+                .filter(|l| l.starts_with("- "))
+                .map(|l| l.to_string())
+                .collect()
+        }
+        let normal = rules(include_str!("../../prompts/continue_chapter.md"));
+        let cached = rules(include_str!("../../prompts/continue_chapter_cache.md"));
+        assert_eq!(normal, cached, "续写两份模板的规则必须保持一致");
     }
 
     #[test]

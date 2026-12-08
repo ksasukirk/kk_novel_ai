@@ -40,23 +40,66 @@ function volumeIndex() {
   return vols.length + 1;
 }
 
+const VOLUME_TARGET_CHAPTERS = 100;
+const VOLUME_BATCH_CHAPTERS = 30;
+
 export async function generateVolumePlan({ instruction = "" } = {}) {
   const root = needRoot();
   const chapterId = needChapter();
   const index = volumeIndex();
-  const result = await runLongformTask(t("longform.generatingVolume"), {
-    project_root: root,
-    chapter_id: chapterId,
-    task: "plan_volume",
-    instruction,
-    selection: "",
-    volume_index: index,
-    target_chapters: 100,
-  });
-  const data = parsePlan(resultText(result));
-  if (!data.volume || !Array.isArray(data.chapters)) {
+  const total = VOLUME_TARGET_CHAPTERS;
+  const batches = Math.ceil(total / VOLUME_BATCH_CHAPTERS);
+  const chapters = [];
+  const entities = [];
+  let volume = null;
+  let nextStart = 1;
+
+  // 卷计划分批生成：一次 30 章，避免单次 JSON 超出输出上限被截断。
+  for (let b = 0; nextStart <= total && b < batches + 2; b += 1) {
+    const count = Math.min(VOLUME_BATCH_CHAPTERS, total - nextStart + 1);
+    const label = `${t("longform.generatingVolume")} ${b + 1}/${batches}`;
+    const result = await runLongformTask(label, {
+      project_root: root,
+      chapter_id: chapterId,
+      task: "plan_volume",
+      instruction,
+      selection: "",
+      volume_index: index,
+      target_chapters: total,
+      batch_chapters: count,
+      chapter_start: nextStart,
+      existing_chapter_titles: chapters
+        .map((c) => String(c.title || "").trim())
+        .filter(Boolean)
+        .join("\n"),
+    });
+    const data = parsePlan(resultText(result));
+    if (!Array.isArray(data.chapters) || !data.chapters.length) {
+      throw new Error(t("longform.badVolumePlan"));
+    }
+    if (nextStart === 1) {
+      if (!data.volume) throw new Error(t("longform.badVolumePlan"));
+      volume = data.volume;
+    }
+    if (Array.isArray(data.entities)) {
+      for (const e of data.entities) {
+        if (!e || !e.name) continue;
+        if (!entities.some((x) => x.name === e.name && x.kind === e.kind)) {
+          entities.push(e);
+        }
+      }
+    }
+    const batch = data.chapters.slice(0, count);
+    batch.forEach((ch, i) => {
+      chapters.push({ ...ch, index: nextStart + i });
+    });
+    nextStart += batch.length;
+  }
+
+  if (!volume || !chapters.length) {
     throw new Error(t("longform.badVolumePlan"));
   }
+  const data = { volume, entities, chapters };
   const title = String(data.volume.title || `第${index}卷`);
   const saved = await saveLongformPlan(
     root,

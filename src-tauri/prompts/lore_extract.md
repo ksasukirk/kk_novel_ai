@@ -58,7 +58,7 @@ JSON schema：
 {{canon}}
 
 本章标题：
-{{outline}}
+{{chapter_title}}
 
 正文：
 {{recent_text}}

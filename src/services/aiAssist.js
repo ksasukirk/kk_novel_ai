@@ -6,10 +6,21 @@ import { invoke } from "./tauri.js";
 import { appState } from "../stores/appState.js";
 import { parseLlmJson } from "../utils/llmJson.js";
 import { t } from "../i18n/index.js";
+import { getPromptText } from "./promptClient.js";
 
 function clip(text, n) {
   const s = String(text || "").replace(/\s+/g, " ").trim();
   return s.length <= n ? s : s.slice(0, n) + "…";
+}
+
+/** 系统提示词来自后端模板（中文单语，英文/日文写作时后端会先翻译）。 */
+async function systemPrompt(name, fallback) {
+  try {
+    const text = await getPromptText(name);
+    return String(text || "").trim() || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 async function chatJson(system, user, maxTokens) {
@@ -52,19 +63,10 @@ export async function generateOutlinePatch(instruction) {
           .map((c, i) => `${i + 1}. [id=${c.id || ""}] ${c.title || ""}`)
           .join("\n")
       : "";
-  const system = [
-    "你是中文网文大纲编辑。根据用户指令修改全书大纲与章纲。",
-    "只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。格式：",
-    '{"book_outline":"修改后的全书大纲",',
-    '"chapter_updates":[{"id":"现有章节 id（优先使用）","title":"现有章节标题","summary":"新的章纲摘要"}],',
-    '"new_chapters":[{"title":"新章标题","summary":"章纲摘要"}]}',
-    "规则：",
-    "1. 不删除已有章节；未涉及的章节不要出现在 chapter_updates。",
-    "2. chapter_updates 只能修改现有章节的 summary；优先用现有章节的 id 匹配，没有 id 时 title 必须与现有章节标题完全一致。",
-    "3. new_chapters 追加到全书末尾，按顺序排列。",
-    "4. book_outline 是完整的新版全书大纲，不是差异片段；没有变化时原样返回。",
-    "5. 保持与原大纲相同的语言和文体。",
-  ].join("\n");
+  const system = await systemPrompt(
+    "ai_outline_patch.md",
+    "你是中文网文大纲编辑。根据用户指令修改全书大纲与章纲。只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。"
+  );
   const user = [
     `【书名】${p.title || ""}`,
     `【类型】${p.genre || ""}`,
@@ -90,18 +92,10 @@ export async function generateLorePatch(instruction, items, scopeLabel) {
     .slice(0, 200)
     .map((it) => `- ${it.kind}｜${it.title || ""}｜${clip(it.content, 120)}`)
     .join("\n");
-  const system = [
-    "你是中文网文设定编辑。根据用户指令新增或修改角色/世界观设定。",
-    "只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。格式：",
-    '{"entries":[{"kind":"character|world","title":"名称","content":"设定正文",',
-    '"keywords":["关键词"],"attrs":{}}],"delete_titles":["要删除的现有标题"]}',
-    "规则：",
-    "1. 修改已有条目时 title 必须与现有标题完全一致，系统会按标题匹配 id。",
-    "2. 新增条目 title 不能与现有条目标题重复。",
-    "3. kind 只能是 character 或 world；不要生成情节/喜好/文风条目。",
-    "4. 只写与用户指令相关的条目，不编造无关内容；没有删除需求时 delete_titles 为空数组。",
-    "5. 使用与现有设定相同的语言。",
-  ].join("\n");
+  const system = await systemPrompt(
+    "ai_lore_patch.md",
+    "你是中文网文设定编辑。根据用户指令新增或修改角色/世界观设定。只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。"
+  );
   const user = [
     `【当前范围】${scopeLabel || ""}`,
     "【现有设定】",

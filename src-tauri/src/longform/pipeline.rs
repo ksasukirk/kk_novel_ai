@@ -121,6 +121,9 @@ pub async fn run_chapter(
     if cid.is_empty() {
         return Err(AppError::t("longform.needChapter"));
     }
+    // 长篇指令按写作语言取文案；非中文时先确保翻译缓存就绪。
+    let writing_locale = crate::prompt_i18n::writing_locale();
+    let _ = crate::i18n_translate::ensure_messages(&writing_locale).await;
     let record = get_contract(root, cid)?.ok_or_else(|| AppError::t("longform.needContract"))?;
     let contract = record.contract;
     if !contract.is_object() {
@@ -353,7 +356,9 @@ impl<'a> Pipeline<'a> {
     }
 
     async fn prose(&mut self) -> AppResult<String> {
-        let instruction = crate::i18n::t_fmt(
+        let locale = crate::prompt_i18n::writing_locale();
+        let instruction = crate::i18n::t_fmt_in(
+            &locale,
             "longform.contractInstruction",
             &[("json", &self.contract_json())],
         );
@@ -437,6 +442,8 @@ impl<'a> Pipeline<'a> {
             task: "quality_repair".into(),
             instruction: issues.to_string(),
             branch_context_text: Some(text.to_string()),
+            // 修复要重写整章：按原文长度给足预算，避免在 2k tokens 处截断后被比例守卫丢弃。
+            max_tokens: Some(repair_max_tokens(text)),
             ..Default::default()
         };
         let out = self.runner.run(req).await?;
@@ -503,7 +510,9 @@ impl<'a> Pipeline<'a> {
         audit: &Value,
         coverage_now: f64,
     ) -> AppResult<(String, Value)> {
-        let instruction = crate::i18n::t_fmt(
+        let locale = crate::prompt_i18n::writing_locale();
+        let instruction = crate::i18n::t_fmt_in(
+            &locale,
             "longform.coverageRepairInstruction",
             &[
                 ("json", &self.contract_json()),
@@ -589,7 +598,8 @@ impl<'a> Pipeline<'a> {
         } else {
             "longform.p0RetryInstruction2"
         };
-        crate::i18n::t_fmt(
+        crate::i18n::t_fmt_in(
+            &crate::prompt_i18n::writing_locale(),
             key,
             &[
                 ("json", &self.contract_json()),
@@ -600,6 +610,12 @@ impl<'a> Pipeline<'a> {
             ],
         )
     }
+}
+
+/// 修复要重写整章：按原文长度估算输出预算（中文约 1.5 字/token，留 1.3 倍余量）。
+fn repair_max_tokens(text: &str) -> u32 {
+    let chars = text.chars().count() as f64;
+    ((chars * 1.3).ceil() as u32 + 512).clamp(1536, 16384)
 }
 
 fn write_text(root: &Path, chapter_id: &str, text: &str) -> AppResult<()> {
@@ -1169,6 +1185,15 @@ mod tests {
         assert!(out.need_confirm);
         assert!(out.existing_chars > 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn repair_budget_scales_with_chapter_length() {
+        let short = repair_max_tokens("字".repeat(500).as_str());
+        let long = repair_max_tokens("字".repeat(6000).as_str());
+        assert!(short >= 1536 && short <= 16384, "{short}");
+        assert!(long > short, "{long} vs {short}");
+        assert!(long <= 16384, "{long}");
     }
 
     #[test]

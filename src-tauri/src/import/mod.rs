@@ -801,7 +801,7 @@ impl AliasIndex {
 fn render_lore_extract(
     lore: &str,
     canon: &str,
-    outline: &str,
+    chapter_title: &str,
     recent: &str,
     instruction: &str,
     known_tropes: &str,
@@ -809,7 +809,7 @@ fn render_lore_extract(
     let tpl = crate::prompt_i18n::prompt("lore_extract.md");
     tpl.replace("{{lore}}", lore)
         .replace("{{canon}}", canon)
-        .replace("{{outline}}", outline)
+        .replace("{{chapter_title}}", chapter_title)
         .replace("{{recent_text}}", recent)
         .replace("{{known_tropes}}", known_tropes)
         .replace(
@@ -831,6 +831,9 @@ async fn call_lore_extract(
     content: &str,
     instruction: &str,
 ) -> AppResult<Value> {
+    // 非中文写作时先确保 lore_extract 模板已翻译。
+    let prompt_locale = AppSettings::normalize_locale_code(&settings.writing_locale);
+    crate::prompt_translate::ensure("lore_extract.md", &prompt_locale).await;
     let lore_entries = project::list_lore(root)?;
     let canon = crate::story::load_canon(root).unwrap_or_default();
     let entity_lore: Vec<LoreEntry> = lore_entries
@@ -1518,6 +1521,9 @@ pub async fn distill_range(
             known_tropes_snapshot: None,
             volume_index: None,
             target_chapters: None,
+            chapter_start: None,
+            batch_chapters: None,
+            existing_chapter_titles: None,
             plan_json: None,
         };
         let sync_patch =

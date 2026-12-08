@@ -2,6 +2,49 @@
 
 本项目从 0.2.80 起记录变更；更早版本见 `docs/todo.md` 与 git history。
 
+## 0.2.86（进行中）
+
+### 提示词
+
+- 内置提示词只保留中文：删除 `src-tauri/prompts/en`、`ja`（64 个文件），`prompt_i18n` 改为单语内置 + `zh-CN` 覆盖。
+- 英文 / 日文改为**运行时即时翻译**（[`prompt_translate.rs`](src-tauri/src/prompt_translate.rs)）：写作语言非中文时，首次用到某模板才调用分析模型翻译，校验占位符 / JSON 键名 / 列表条数后缓存到 `%APPDATA%/kk_novel_ai/prompts/.i18n/<locale>/`；中文模板（含用户覆盖）改动后哈希失效自动重译，翻译失败回退中文并 5 分钟内不重试。
+- 新增内置模板 `prompt_translate.md`（可在提示词页编辑），作为翻译指令。
+- 提示词页去掉语言切换：只展示中文模板，新增「英文 / 日文首次使用自动翻译」说明；`check-prompts` 改为校验「仅中文 + 必须包含 prompt_translate.md + 不得残留 en/ja 目录」。
+- `writing` / `import`（知识蒸馏、正文反推、标题翻译）/ 书库智能检索 / 生成书名的调用点在生成前确保对应模板已翻译。
+
+### 长篇规划与质量
+
+- 卷规划改为**分批生成**：每批 30 章、按 `chapter_start` / `batch_chapters` 续接，前端合并为整卷（含章号重排与实体去重），并给 PlanVolume/PlanArc 独立 token 预算（按本批章数 2048–8192），修复「100 章单次 JSON 必截断」。
+- P1 章节修复按原文长度给预算（1.3× + 512，1536–16384），不再受分析任务 2048 上限影响；此前长章修复会被比例守卫判 `not_targeted` 整段丢弃。
+- 块摘要按 400 字句末截断；章摘要上限由 400 调到 250，与提示词「禁止超过 250 字」一致。
+- 删除两条无法执行的「最近 3 章钩子」规则；`quality_audit.verdict` 统一为 `pass|blocked` 并注明引擎会重算；P2 评分补 1/3/5 分锚点。
+- 9 个 JSON 模板补齐「JSON 纪律 + 输出前自检」。
+
+### 检查
+
+- `check-prompts` 新增 `{{变量}}` 填充点校验（防止模板有变量、代码没填）；新增续写两份模板规则一致性单测。
+
+### 提示词维护
+
+- 变量改名消除歧义：`lore_extract` 的 `{{outline}}` → `{{chapter_title}}`；`same_slot_variant` 的 `{{selection}}` → `{{prev_section_summary}}`。
+- AI 大纲 / 设定助手的内联 system prompt 抽成模板 [`ai_outline_patch.md`](src-tauri/prompts/ai_outline_patch.md)、[`ai_lore_patch.md`](src-tauri/prompts/ai_lore_patch.md)（提示词页可编辑）；新增 `prompt_effective(name)` 命令按写作语言取生效文本，非中文时先确保已翻译。
+- P2 提示词打磨：绘图补 `negative` 与 `caption` 约束；章节修复补改动幅度/长度上限；状态抽取 `evidence` 限 30 字；章节标题禁例去掉作者作品特定词；润色补长度与 Markdown 结构约束。
+
+### 后端文案
+
+- Rust 文案目录只保留中文（删除 `src-tauri/locales/en.json`、`ja.json`）：错误提示按界面语言、长篇指令按写作语言，首次使用时翻译并缓存到 `%APPDATA%/kk_novel_ai/i18n/`。
+- 新增通用 JSON 文案翻译（[`i18n_translate.rs`](src-tauri/src/i18n_translate.rs) + 可编辑模板 [`json_translate.md`](src-tauri/prompts/json_translate.md)）：按条目分块、校验键集合与 `{name}` 占位符、失败回退中文并退避 5 分钟。
+- 提示词页的分组 / 标题 / 说明按界面语言即时翻译（`prompt_meta` 缓存）；启动与设置保存时后台预热。
+- 情节库标签 / 文风表保留「中文规范名 + 英文匹配别名」：英文别名只用于跨语言检索与卡片合并，不是显示副本；界面显示仍走现有界面语言。
+
+### 文档
+
+- 新增 [`docs/prompt-audit.md`](docs/prompt-audit.md)：32 个提示词模板 × 3 语全量审计，含 6 个 P0（卷规划/修复的 token 预算、zh 缺占位符与规则、en 长度单位、死规则）、9 个 P1、8 个 P2 与实施顺序。
+
+### 修复
+
+- `same_slot_variant` 三语移除上轮清理残留的「解剖归属 / anatomy ownership」措辞。
+
 ## 0.2.84（进行中）
 
 ### 修复

@@ -800,6 +800,11 @@ pub async fn project_suggest_title(root: &str) -> AppResult<Value> {
 
     let s = settings::load_settings()?;
     let model = s.resolve_analysis_model().to_string();
+    crate::prompt_translate::ensure(
+        "suggest_book_title.md",
+        &crate::prompt_i18n::writing_locale(),
+    )
+    .await;
     let tpl = crate::prompt_i18n::prompt("suggest_book_title.md");
     let user = tpl.replace("{{seed}}", &seed);
     let messages = vec![

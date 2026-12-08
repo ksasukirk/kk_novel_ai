@@ -14,6 +14,7 @@ mod export;
 mod genlog;
 mod gui_writing;
 mod i18n;
+mod i18n_translate;
 mod image;
 mod import;
 mod ipc;
@@ -25,6 +26,7 @@ mod project;
 mod project_genlog;
 mod prompt_i18n;
 mod prompt_store;
+mod prompt_translate;
 mod rag;
 mod settings;
 mod storage;
@@ -56,6 +58,10 @@ pub fn run() {
         .manage(prepare_reg)
         .manage(automation_reg)
         .setup(move |app| {
+            // 非中文界面 / 写作语言：后台预热后端文案与提示词元数据翻译。
+            tauri::async_runtime::spawn(async move {
+                crate::i18n_translate::prewarm().await;
+            });
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 ipc::start_ipc_server(
@@ -97,6 +103,7 @@ pub fn run() {
             commands::prompt_get,
             commands::prompt_save,
             commands::prompt_reset,
+            commands::prompt_effective,
             commands::longform_config_get,
             commands::longform_config_save,
             commands::longform_progress,

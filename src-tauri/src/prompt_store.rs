@@ -1,8 +1,8 @@
 //! 提示词覆盖管理：列出、读取、保存、恢复默认。
 //! 代码路径: kk_novel_ai/src-tauri/src/prompt_store.rs
 //!
-//! 覆盖文件：`{app_data}/prompts/{locale}/{name}.md`
-//! 内置模板仍在 `prompt_i18n::builtin_prompt_in_locale`。
+//! 覆盖文件：`{app_data}/prompts/zh-CN/{name}.md`
+//! 内置模板只保留中文；英文 / 日文由 `prompt_translate` 在运行时翻译并缓存。
 
 use crate::error::{AppError, AppResult};
 use crate::paths;
@@ -212,6 +212,30 @@ pub const PROMPTS: &[PromptInfo] = &[
         label: "正文翻译",
         description: "按块翻译正文。",
     },
+    PromptInfo {
+        name: "prompt_translate.md",
+        group: "辅助",
+        label: "提示词模板翻译",
+        description: "把中文提示词翻译成英文 / 日文时使用的指令。",
+    },
+    PromptInfo {
+        name: "json_translate.md",
+        group: "辅助",
+        label: "JSON 文案翻译",
+        description: "把界面文案、长篇指令、提示词元数据翻译成目标语时使用的指令。",
+    },
+    PromptInfo {
+        name: "ai_outline_patch.md",
+        group: "AI 助手",
+        label: "AI 大纲助手",
+        description: "一句话指令修改全书大纲与章纲，返回可勾选应用的 JSON 补丁。",
+    },
+    PromptInfo {
+        name: "ai_lore_patch.md",
+        group: "AI 助手",
+        label: "AI 设定助手",
+        description: "一句话指令新增/修改角色与世界观设定，返回可勾选应用的 JSON 补丁。",
+    },
 ];
 
 #[derive(Serialize)]
@@ -242,8 +266,50 @@ pub struct PromptDetail {
     pub variables: Vec<String>,
 }
 
-fn normalize_locale(raw: &str) -> String {
-    crate::settings::AppSettings::normalize_locale_code(raw)
+fn normalize_locale(_raw: &str) -> String {
+    // 内置模板只保留中文；英文 / 日文由 prompt_translate 在运行时即时翻译。
+    "zh-CN".into()
+}
+
+/// 提示词分组 / 标题 / 说明的中文源，供 `i18n_translate` 翻译成界面语言。
+pub fn meta_source() -> serde_json::Value {
+    let mut groups = serde_json::Map::new();
+    let mut items = serde_json::Map::new();
+    for info in PROMPTS {
+        groups
+            .entry(info.group.to_string())
+            .or_insert_with(|| serde_json::Value::String(info.group.to_string()));
+        items.insert(
+            info.name.to_string(),
+            serde_json::json!({ "label": info.label, "description": info.description }),
+        );
+    }
+    serde_json::json!({ "groups": groups, "items": items })
+}
+
+fn translated_group(group: &str) -> Option<String> {
+    let locale = crate::i18n::ui_locale();
+    if locale == "zh-CN" {
+        return None;
+    }
+    let meta = crate::i18n_translate::prompt_meta(&locale)?;
+    meta.get("groups")?
+        .get(group)?
+        .as_str()
+        .map(|s| s.to_string())
+}
+
+fn translated_item(name: &str, field: &str) -> Option<String> {
+    let locale = crate::i18n::ui_locale();
+    if locale == "zh-CN" {
+        return None;
+    }
+    let meta = crate::i18n_translate::prompt_meta(&locale)?;
+    meta.get("items")?
+        .get(name)?
+        .get(field)?
+        .as_str()
+        .map(|s| s.to_string())
 }
 
 fn find(name: &str) -> AppResult<&'static PromptInfo> {
@@ -286,12 +352,13 @@ pub fn list(locale: &str) -> AppResult<Vec<PromptListItem>> {
     for info in PROMPTS {
         let path = override_path(info.name, &loc)?;
         let over = read_override(&path);
-        let default_text = prompt_i18n::builtin_prompt_in_locale(info.name, &loc);
+        let default_text = prompt_i18n::builtin_prompt(info.name);
         out.push(PromptListItem {
             name: info.name.into(),
-            group: info.group.into(),
-            label: info.label.into(),
-            description: info.description.into(),
+            group: translated_group(info.group).unwrap_or_else(|| info.group.into()),
+            label: translated_item(info.name, "label").unwrap_or_else(|| info.label.into()),
+            description: translated_item(info.name, "description")
+                .unwrap_or_else(|| info.description.into()),
             locale: loc.clone(),
             overridden: over.is_some(),
             default_chars: default_text.chars().count(),
@@ -306,16 +373,17 @@ pub fn get(name: &str, locale: &str) -> AppResult<PromptDetail> {
     let info = find(name)?;
     let loc = normalize_locale(locale);
     let path = override_path(name, &loc)?;
-    let default_text = prompt_i18n::builtin_prompt_in_locale(name, &loc).to_string();
+    let default_text = prompt_i18n::builtin_prompt(name).to_string();
     let override_text = read_override(&path);
     let effective_text = override_text
         .clone()
         .unwrap_or_else(|| default_text.clone());
     Ok(PromptDetail {
         name: info.name.into(),
-        group: info.group.into(),
-        label: info.label.into(),
-        description: info.description.into(),
+        group: translated_group(info.group).unwrap_or_else(|| info.group.into()),
+        label: translated_item(info.name, "label").unwrap_or_else(|| info.label.into()),
+        description: translated_item(info.name, "description")
+            .unwrap_or_else(|| info.description.into()),
         locale: loc,
         overridden: override_text.is_some(),
         default_text: default_text.clone(),
@@ -380,7 +448,7 @@ mod tests {
     #[test]
     fn all_prompts_resolve_to_non_empty_builtin() {
         for info in PROMPTS {
-            let text = prompt_i18n::builtin_prompt_in_locale(info.name, "zh-CN");
+            let text = prompt_i18n::builtin_prompt(info.name);
             assert!(
                 !text.trim().is_empty(),
                 "missing builtin prompt: {}",
@@ -389,19 +457,13 @@ mod tests {
         }
     }
 
-    /// 每种语言都要有内置模板，否则提示词页会显示空内容。
+    /// 中文模板是唯一内置来源；英文 / 日文由运行时翻译缓存提供。
     #[test]
-    fn all_prompts_resolve_for_every_locale() {
-        for info in PROMPTS {
-            for loc in ["zh-CN", "en", "ja"] {
-                let text = prompt_i18n::builtin_prompt_in_locale(info.name, loc);
-                assert!(
-                    !text.trim().is_empty(),
-                    "missing builtin prompt {loc}/{name}",
-                    loc = loc,
-                    name = info.name
-                );
-            }
+    fn translated_prompt_dirs_are_gone() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts");
+        for loc in ["en", "ja"] {
+            let dir = root.join(loc);
+            assert!(!dir.exists(), "不应再保留 {loc} 提示词目录");
         }
     }
 
@@ -425,32 +487,28 @@ mod tests {
         );
     }
 
-    /// 内置模板的 en / ja 目录同样要有文件。
-    #[test]
-    fn every_prompt_file_has_translations() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts");
-        for info in PROMPTS {
-            for loc in ["en", "ja"] {
-                let path = root.join(loc).join(info.name);
-                assert!(path.is_file(), "缺少本地化模板: {}/{}", loc, info.name);
-            }
-        }
-    }
-
     /// 列表要覆盖注册表里的全部提示词，并带出默认文本与变量。
     #[test]
     fn list_returns_every_prompt() {
-        for loc in ["zh-CN", "en", "ja"] {
-            let rows = list(loc).expect("list prompts");
-            assert_eq!(rows.len(), PROMPTS.len(), "locale={loc}");
-            assert!(
-                rows.iter().all(|r| r.default_chars > 0),
-                "locale={loc} 存在空内置模板"
-            );
-            assert!(
-                rows.iter().any(|r| !r.variables.is_empty()),
-                "locale={loc} 未解析出任何变量"
-            );
+        let rows = list("zh-CN").expect("list prompts");
+        assert_eq!(rows.len(), PROMPTS.len());
+        assert!(rows.iter().all(|r| r.default_chars > 0), "存在空内置模板");
+        assert!(
+            rows.iter().any(|r| !r.variables.is_empty()),
+            "未解析出任何变量"
+        );
+        assert!(rows.iter().all(|r| r.locale == "zh-CN"));
+    }
+
+    #[test]
+    fn meta_source_covers_every_prompt_and_group() {
+        let meta = meta_source();
+        let items = meta["items"].as_object().expect("items");
+        let groups = meta["groups"].as_object().expect("groups");
+        assert_eq!(items.len(), PROMPTS.len());
+        for info in PROMPTS {
+            assert!(items.contains_key(info.name), "{}", info.name);
+            assert!(groups.contains_key(info.group), "{}", info.group);
         }
     }
 
@@ -458,33 +516,17 @@ mod tests {
     #[test]
     fn builtin_prompts_stay_clean() {
         const BANNED: &[&str] = &[
-            "阴茎",
-            "阴道",
-            "尿道",
-            "后穴",
-            "射精",
-            "鸡巴",
-            "睾丸",
-            "陰茎",
-            "膣",
-            "ペニス",
-            "penis",
-            "vagina",
-            "urethra",
-            "ejaculat",
-            "testes",
-            "cock",
+            "阴茎", "阴道", "尿道", "后穴", "射精", "鸡巴", "睾丸", "penis", "vagina", "urethra",
+            "ejaculat", "testes", "cock",
         ];
-        for loc in ["zh-CN", "en", "ja"] {
-            for info in PROMPTS {
-                let text = prompt_i18n::builtin_prompt_in_locale(info.name, loc).to_lowercase();
-                for word in BANNED {
-                    assert!(
-                        !text.contains(&word.to_lowercase()),
-                        "{loc}/{} 含露骨用语 {word}",
-                        info.name
-                    );
-                }
+        for info in PROMPTS {
+            let text = prompt_i18n::builtin_prompt(info.name).to_lowercase();
+            for word in BANNED {
+                assert!(
+                    !text.contains(&word.to_lowercase()),
+                    "{} 含露骨用语 {word}",
+                    info.name
+                );
             }
         }
     }

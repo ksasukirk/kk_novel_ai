@@ -19,7 +19,7 @@
 
 **模型建议**：长篇续写、拆章、润色、蒸馏与正文翻译，优先使用 **DeepSeek**。设置页提供 Flash / Pro / 本机 LM Studio 预设、空闲/高峰单价与缓存友好续写；应用对 `deepseek.com` 默认关闭思考链，避免长写作 `content` 为空（见 [`src-tauri/src/settings.rs`](src-tauri/src/settings.rs)、[`src/views/SettingsView.vue`](src/views/SettingsView.vue)、[`src/utils/deepseekPricing.js`](src/utils/deepseekPricing.js)）。本机 [LM Studio](https://lmstudio.ai/) 等 OpenAI 兼容服务仍可用，配置说明见 [`docs/lmstudio.md`](docs/lmstudio.md)。
 
-**界面与写作语言**：设置页可分别选择 **界面语言** 与 **写作语言**（`zh-CN` / `en` / `ja`）。界面文案走 vue-i18n；写作 Prompt、导出语言与部分用户可见错误按对应 locale 加载（见第 1 节）。
+**界面与写作语言**：设置页可分别选择 **界面语言** 与 **写作语言**（`zh-CN` / `en` / `ja`）。界面文案走 vue-i18n（三语）；写作 Prompt、后端错误文案与长篇指令**只保留中文**，英文 / 日文在首次使用时即时翻译并缓存到本机（`i18n_translate` / `prompt_translate`，见第 1 节）。
 
 **打开与导入**：空的 `project.json`、设置、记忆、统计、总谱和对话文件不再用解析错误挡住使用；空作品会按目录名和章节正文拼回元数据。知识库与情节库导入 TXT 只需选一次文件，目录自动建在 `novels` 下；没有 `===` / 「第N章」时按段落攒成大约三四千字一块。作品首页也可把 TXT 建成可写小说，翻译书名和章标题默认关闭，**正文不在导入时翻译**——打开写作页后按段或整章再翻（见第 1 节）。
 
@@ -86,7 +86,7 @@
 
 - **按段翻译**：非插图块粘条增加目标语下拉与「翻译本段」；调用分析模型，成功后写回该段并可撤销。见 [`ChapterBlockEditor.vue`](src/components/ChapterBlockEditor.vue)、[`draftAccept.js`](src/services/draftAccept.js) `translateBlock`。
 - **翻译本章**：写作页工具栏选目标语后点「翻译本章」；多段先确认，再按段排队，进度与跳过数会提示。见 [`EditorView.vue`](src/views/EditorView.vue) `onTranslateChapter`、[`draftAccept.js`](src/services/draftAccept.js) `translateOpenChapter`。
-- **后端切块与跳过**：`chapter_translate` 按约 2800～3600 字切块；已像目标语则 `skipped`；空译报错。见 [`writing/translate.rs`](src-tauri/src/writing/translate.rs)、三语 [`body_translate.md`](src-tauri/prompts/body_translate.md)、[`prompt_i18n.rs`](src-tauri/src/prompt_i18n.rs) `body_translate_prompt`、[`api.rs`](src-tauri/src/api.rs) / [`commands.rs`](src-tauri/src/commands.rs) / [`cli.rs`](src-tauri/src/cli.rs)。
+- **后端切块与跳过**：`chapter_translate` 按约 2800～3600 字切块；已像目标语则 `skipped`；空译报错。见 [`writing/translate.rs`](src-tauri/src/writing/translate.rs)、[`body_translate.md`](src-tauri/prompts/body_translate.md)（英文 / 日文首次使用时即时翻译）、[`prompt_i18n.rs`](src-tauri/src/prompt_i18n.rs) `body_translate_prompt`、[`api.rs`](src-tauri/src/api.rs) / [`commands.rs`](src-tauri/src/commands.rs) / [`cli.rs`](src-tauri/src/cli.rs)。
 - **导入说明更新**：作品页导入提示改为「正文请到写作页再翻」。见三语 [`src/i18n/locales/zh-CN.json`](src/i18n/locales/zh-CN.json)、[`en.json`](src/i18n/locales/en.json)、[`ja.json`](src/i18n/locales/ja.json)，[`docs/lmstudio.md`](docs/lmstudio.md)。
 - **版本对齐**：[`package.json`](package.json)、[`src-tauri/Cargo.toml`](src-tauri/Cargo.toml)（及 [`Cargo.lock`](src-tauri/Cargo.lock)）、[`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json) 均为 `0.2.46`。里程碑见 [`docs/todo.md`](docs/todo.md) M72。
 
@@ -272,7 +272,7 @@ kk_novel_ai/
 | 设置 / 路径 | [`settings.rs`](src-tauri/src/settings.rs)、[`paths.rs`](src-tauri/src/paths.rs) | `%APPDATA%/kk_novel_ai/`；`novels_dir` / `trope_library_dir`；`ui_locale` / `writing_locale` / `writing_auto_trope`；DeepSeek 与图像端点；空 `settings.json` 写回默认，损坏则用默认且不覆盖原文件 |
 | 日志 / 用量 | [`genlog.rs`](src-tauri/src/genlog.rs)、[`usage.rs`](src-tauri/src/usage.rs)、[`project_genlog.rs`](src-tauri/src/project_genlog.rs) | 全局 `gen_log.jsonl`、账本；作品内履历 |
 
-Prompt 模板目录：[`src-tauri/prompts/`](src-tauri/prompts/)（根目录为中文；[`en/`](src-tauri/prompts/en/)、[`ja/`](src-tauri/prompts/ja/) 为英文 / 日文；如 `continue_chapter.md`、`length_fill.md`、`scene_complete.md`、`trope_extract.md`、`trope_refine.md`、`title_translate.md`、`body_translate.md`、`novel_search.md`、`outline_to_chapters.md`、`beats_to_storyboard.md`）。
+Prompt 模板目录：[`src-tauri/prompts/`](src-tauri/prompts/)（**只保留中文**；英文 / 日文在写作语言为 `en` / `ja` 时由 [`prompt_translate.rs`](src-tauri/src/prompt_translate.rs) 首次调用即时翻译并缓存到 `%APPDATA%/kk_novel_ai/prompts/.i18n/<locale>/`，中文模板改动后自动失效重译）。如 `continue_chapter.md`、`length_fill.md`、`scene_complete.md`、`trope_extract.md`、`trope_refine.md`、`title_translate.md`、`body_translate.md`、`novel_search.md`、`outline_to_chapters.md`、`beats_to_storyboard.md`、`prompt_translate.md`。
 
 ---
 

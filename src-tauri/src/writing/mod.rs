@@ -91,6 +91,41 @@ impl WritingTask {
         }
     }
 
+    /// 该任务会用到的提示词文件（英文 / 日文时先确保已翻译）。
+    fn prompt_files(&self) -> &'static [&'static str] {
+        match self {
+            // 续写会在同一请求里做字数补写 / 收束补全，这两个模板也要提前翻译。
+            Self::Continue => &[
+                "continue_chapter_cache.md",
+                "continue_chapter.md",
+                "length_fill.md",
+                "scene_complete.md",
+            ],
+            Self::SameSlotVariant => &["same_slot_variant.md"],
+            Self::Polish => &["polish.md"],
+            Self::Outline => &["outline_expand.md"],
+            Self::Consistency => &["consistency_check.md"],
+            Self::ChapterSummary => &["chapter_summary.md"],
+            Self::StorySync => &["story_sync.md"],
+            Self::BlockDigest => &["block_digest.md"],
+            Self::CastExtract => &["cast_extract.md"],
+            Self::TropeExtract => &["trope_extract.md"],
+            Self::TropeRefine => &["trope_refine.md"],
+            Self::SectionPlan => &["section_plan.md"],
+            Self::OutlineToBeats => &["outline_to_beats.md"],
+            Self::OutlineToChapters => &["outline_to_chapters.md"],
+            Self::OutlineToMindmap => &["outline_to_mindmap.md"],
+            Self::BeatsToStoryboard => &["beats_to_storyboard.md"],
+            Self::ContentToImagePrompt => &["content_to_image_prompt.md"],
+            Self::PlanVolume => &["plan_volume.md"],
+            Self::PlanArc => &["plan_arc.md"],
+            Self::ChapterContract => &["chapter_contract.md"],
+            Self::StateExtract => &["state_extract.md"],
+            Self::QualityAudit => &["quality_audit.md"],
+            Self::QualityRepair => &["repair_chapter.md"],
+        }
+    }
+
     fn template(&self) -> &'static str {
         match self {
             Self::Continue => crate::prompt_i18n::prompt("continue_chapter.md"),
@@ -225,6 +260,15 @@ pub struct WritingRequest {
     /// 长篇规划：本次希望生成的章数（None 用配置/默认）
     #[serde(default)]
     pub target_chapters: Option<u32>,
+    /// 卷规划分批：本批起始章号（1 起；None = 1）
+    #[serde(default)]
+    pub chapter_start: Option<u32>,
+    /// 卷规划分批：本批章数（None = target_chapters）
+    #[serde(default)]
+    pub batch_chapters: Option<u32>,
+    /// 卷规划分批：前面批次已生成的章标题（每行一个，供本批避免重复）
+    #[serde(default)]
+    pub existing_chapter_titles: Option<String>,
     /// 长篇规划：上游计划 JSON（卷规划给弧规划、弧规划给章合同）
     #[serde(default)]
     pub plan_json: Option<String>,
@@ -1071,6 +1115,21 @@ fn resolve_writing_options(
     ) {
         req.max_tokens
             .or(Some(settings.max_tokens.min(8192).max(2048)))
+    } else if matches!(task, WritingTask::PlanVolume | WritingTask::PlanArc) {
+        // 卷 / 弧规划按本批章数给预算：每章约 200 字，另留 JSON 开销。
+        let target = if matches!(task, WritingTask::PlanVolume) {
+            req.batch_chapters
+                .unwrap_or(req.target_chapters.unwrap_or(30))
+        } else {
+            req.target_chapters.unwrap_or(12)
+        }
+        .clamp(1, 40);
+        let want = target.saturating_mul(200).saturating_add(1024);
+        req.max_tokens.or(Some(want.clamp(2048, 8192)))
+    } else if matches!(task, WritingTask::QualityRepair) {
+        // 修复要输出完整正文，按写作预算走，不能用分析任务的 2k 上限。
+        req.max_tokens
+            .or(Some(settings.resolve_writing_max_tokens()))
     } else if analysis {
         req.max_tokens
             .or(Some(settings.max_tokens.min(2048).max(512)))
@@ -1801,6 +1860,7 @@ pub fn assemble_messages_with_scores(
             ("memory", &memory_text),
             ("recent_text", &recent),
             ("selection", selection),
+            ("prev_section_summary", selection),
             ("instruction", instruction),
             ("focus", &focus),
             ("beats", &beats),
@@ -2120,6 +2180,19 @@ fn assemble_longform_plan(
     let target_chapters_text = target_chapters.to_string();
     let volume_index_text = volume_index.to_string();
     let chapter_index_text = chapter_index.to_string();
+    let chapter_start = req.chapter_start.unwrap_or(1).max(1);
+    let chapter_start_text = chapter_start.to_string();
+    let batch_chapters = req.batch_chapters.unwrap_or(target_chapters).max(1);
+    let batch_chapters_text = batch_chapters.to_string();
+    let end_chapter_text = (chapter_start + batch_chapters - 1).to_string();
+    let climax_hint_text = (((target_chapters as f64) * 0.8).ceil() as u32).to_string();
+    let existing_chapter_titles = req
+        .existing_chapter_titles
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("（无）")
+        .to_string();
     let pacing_plan = {
         let volume_end = project
             .volumes
@@ -2142,6 +2215,11 @@ fn assemble_longform_plan(
             ("book_outline", book_outline.as_str()),
             ("volume_index", volume_index_text.as_str()),
             ("target_chapters", target_chapters_text.as_str()),
+            ("chapter_start", chapter_start_text.as_str()),
+            ("batch_chapters", batch_chapters_text.as_str()),
+            ("end_chapter", end_chapter_text.as_str()),
+            ("climax_hint", climax_hint_text.as_str()),
+            ("existing_chapter_titles", existing_chapter_titles.as_str()),
             ("word_target", word_target.as_str()),
             ("genre", genre.as_str()),
             ("style", project.style.as_str()),
@@ -2521,6 +2599,10 @@ pub async fn run_writing(
     mut on_delta: impl FnMut(&str),
 ) -> AppResult<WritingOutcome> {
     let task = WritingTask::from_str_loose(&req.task)?;
+    // 英文 / 日文写作：首次用到时先把模板翻译并缓存；失败回退中文。
+    let prompt_locale =
+        crate::settings::AppSettings::normalize_locale_code(&settings.writing_locale);
+    crate::prompt_translate::ensure_all(task.prompt_files(), &prompt_locale).await;
     if task == WritingTask::ChapterSummary {
         let body = project::read_chapter(Path::new(&req.project_root), &req.chapter_id)
             .map(|(_, c)| c)
@@ -2985,7 +3067,7 @@ pub async fn run_writing(
     }
 
     if task == WritingTask::BlockDigest {
-        text = project::sanitize_block_digest(&text);
+        text = project::clamp_block_digest(&project::sanitize_block_digest(&text));
         let key = if req.block_key.trim().is_empty() {
             format!(
                 "orphan-{}",
@@ -3196,7 +3278,8 @@ fn resolve_fallback_model(
 mod tests {
     use super::{
         extract_volume_constraints, format_known_tropes_compact, outline_continue_max_tokens,
-        outline_split_max_tokens, render_template, trim_user_prompt_to_budget, WritingTask,
+        outline_split_max_tokens, render_template, resolve_writing_options,
+        trim_user_prompt_to_budget, AppSettings, WritingRequest, WritingTask,
     };
     use crate::project::LoreEntry;
 
@@ -3247,6 +3330,45 @@ mod tests {
     }
 
     #[test]
+    fn volume_plan_budget_scales_with_target_batch() {
+        let settings = AppSettings::default();
+        let task = WritingTask::PlanVolume;
+        let batch = WritingRequest {
+            task: "plan_volume".into(),
+            target_chapters: Some(30),
+            ..Default::default()
+        };
+        let budget = resolve_writing_options(&settings, &task, &batch, 0)
+            .max_tokens
+            .expect("budget");
+        assert!((2048..=8192).contains(&budget), "{budget}");
+        // 单批章节越多预算越大，但整体封顶 8192。
+        let big = WritingRequest {
+            target_chapters: Some(100),
+            ..Default::default()
+        };
+        let big_budget = resolve_writing_options(&settings, &task, &big, 0)
+            .max_tokens
+            .expect("budget");
+        assert!(big_budget >= budget);
+        assert!(big_budget <= 8192, "{big_budget}");
+    }
+
+    #[test]
+    fn repair_uses_writing_budget_not_analysis_cap() {
+        let settings = AppSettings::default();
+        let task = WritingTask::QualityRepair;
+        let req = WritingRequest {
+            task: "quality_repair".into(),
+            ..Default::default()
+        };
+        let budget = resolve_writing_options(&settings, &task, &req, 4000)
+            .max_tokens
+            .expect("budget");
+        assert!(budget > 2048, "repair must not be capped at 2048: {budget}");
+    }
+
+    #[test]
     fn longform_prompt_variables_are_covered() {
         let map: Vec<(&str, &str)> = vec![
             ("book_outline", "大纲"),
@@ -3275,6 +3397,11 @@ mod tests {
             ("known_entities", "（无）"),
             ("previous_state", "（无）"),
             ("chapter_no", "1"),
+            ("chapter_start", "1"),
+            ("batch_chapters", "30"),
+            ("end_chapter", "30"),
+            ("existing_chapter_titles", "（无）"),
+            ("climax_hint", "80"),
         ];
         for tpl in [
             include_str!("../../prompts/plan_volume.md"),

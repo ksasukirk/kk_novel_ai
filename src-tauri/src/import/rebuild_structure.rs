@@ -365,6 +365,11 @@ pub async fn rebuild_structure_from_prose(
     cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(Value),
 ) -> AppResult<RebuildStructureReport> {
+    crate::prompt_translate::ensure(
+        "rebuild_chapter_from_body.md",
+        &crate::prompt_i18n::writing_locale(),
+    )
+    .await;
     if from == 0 {
         return Err(AppError::t("errors.fromToMustBeChapterIndex"));
     }

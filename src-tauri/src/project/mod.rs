@@ -8,7 +8,7 @@ mod trope_summary;
 pub(crate) mod trope_tags;
 pub mod work_catalog;
 
-pub use digest_sanitize::sanitize_block_digest;
+pub use digest_sanitize::{clamp_block_digest, sanitize_block_digest};
 pub use trope_merge::{
     compact_similar_tropes, find_similar_trope, merge_trope_lore, remap_chapter_trope_ids,
     tropes_are_similar,

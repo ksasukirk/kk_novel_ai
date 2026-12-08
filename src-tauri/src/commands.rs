@@ -40,31 +40,50 @@ pub fn settings_get() -> Result<Value, String> {
 
 #[tauri::command]
 pub fn settings_save(settings: AppSettings) -> Result<Value, String> {
-    api::settings_save(settings).map_err(Into::into)
+    let saved = api::settings_save(settings).map_err(String::from)?;
+    // 语言可能变了：后台预热文案翻译（不阻塞保存）。
+    tauri::async_runtime::spawn(async move {
+        crate::i18n_translate::reset_memory();
+        crate::i18n_translate::prewarm().await;
+    });
+    Ok(saved)
 }
 
 #[tauri::command]
-pub fn prompts_list(locale: String) -> Result<Value, String> {
+pub async fn prompts_list(locale: String) -> Result<Value, String> {
+    let _ = crate::i18n_translate::ensure_prompt_meta(&crate::i18n::ui_locale()).await;
     let rows = crate::prompt_store::list(&locale).map_err(|e| e.to_string())?;
     Ok(json!({ "prompts": rows }))
 }
 
 #[tauri::command]
-pub fn prompt_get(name: String, locale: String) -> Result<Value, String> {
+pub async fn prompt_get(name: String, locale: String) -> Result<Value, String> {
+    let _ = crate::i18n_translate::ensure_prompt_meta(&crate::i18n::ui_locale()).await;
     let row = crate::prompt_store::get(&name, &locale).map_err(|e| e.to_string())?;
     Ok(json!({ "prompt": row }))
 }
 
 #[tauri::command]
-pub fn prompt_save(name: String, locale: String, text: String) -> Result<Value, String> {
+pub async fn prompt_save(name: String, locale: String, text: String) -> Result<Value, String> {
+    let _ = crate::i18n_translate::ensure_prompt_meta(&crate::i18n::ui_locale()).await;
     let row = crate::prompt_store::save(&name, &locale, &text).map_err(|e| e.to_string())?;
     Ok(json!({ "prompt": row }))
 }
 
 #[tauri::command]
-pub fn prompt_reset(name: String, locale: String) -> Result<Value, String> {
+pub async fn prompt_reset(name: String, locale: String) -> Result<Value, String> {
+    let _ = crate::i18n_translate::ensure_prompt_meta(&crate::i18n::ui_locale()).await;
     let row = crate::prompt_store::reset(&name, &locale).map_err(|e| e.to_string())?;
     Ok(json!({ "prompt": row }))
+}
+
+/// 取某个提示词的当前生效文本（按写作语言；非中文时先确保已翻译）。
+#[tauri::command]
+pub async fn prompt_effective(name: String) -> Result<Value, String> {
+    let locale = crate::prompt_i18n::writing_locale();
+    crate::prompt_translate::ensure(&name, &locale).await;
+    let text = crate::prompt_i18n::prompt_in_locale(&name, &locale).to_string();
+    Ok(json!({ "name": name, "locale": locale, "text": text }))
 }
 
 #[tauri::command]

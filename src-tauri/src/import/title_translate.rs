@@ -99,6 +99,7 @@ pub async fn maybe_translate_titles(
     locale: &str,
     project_root: &str,
 ) -> AppResult<Option<TitleTranslateOut>> {
+    crate::prompt_translate::ensure("title_translate.md", locale).await;
     let locale = AppSettings::normalize_locale_code(locale);
     if all_titles_look_like(book, chapters, &locale) {
         return Ok(None);

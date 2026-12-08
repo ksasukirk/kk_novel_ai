@@ -638,7 +638,8 @@ pub async fn search_ai(query: &str, cards: &[WorkCatalogCard]) -> AppResult<Valu
         by_root.insert(normalize_root(&card.root), card.clone());
     }
     let catalog = catalog_parts.join("\n\n");
-    let (_loc, lang) = ui_lang_label();
+    let (loc, lang) = ui_lang_label();
+    crate::prompt_translate::ensure("novel_search.md", &loc).await;
     let s = settings::load_settings()?;
     let model = s.resolve_analysis_model().to_string();
     let tpl = crate::prompt_i18n::prompt("novel_search.md");

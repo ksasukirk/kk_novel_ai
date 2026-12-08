@@ -42,11 +42,16 @@
 
 ### P2 评分（记录，不一定阻断）
 
-- 爽点强度（1–5）
-- 信息密度（1–5）
-- 人物口吻一致性（1–5）
-- 节奏（1–5）
-- 与最近 3 章的钩子类型重复度
+- 爽点强度（1–5；1=完全没有，3=合格，5=强）
+- 信息密度（1–5；1=注水，3=正常，5=每段有信息）
+- 人物口吻一致性（1–5；1=出戏，3=基本一致，5=高度一致）
+- 节奏（1–5；1=拖沓/赶，3=平稳，5=张弛有度）
+
+## 输出纪律
+
+- 只输出一个 JSON 对象；不要 Markdown 围栏/注释；字符串单行（内部换行写 `\n`）；数组/对象末尾不加逗号。
+- `p0` / `p1` 的 `code` 必须来自下方枚举；`verdict` 只能是 `pass` 或 `blocked`（引擎会结合 P0 与预算重算，模型结论仅作参考）。
+- 输出前自检：`contract_coverage` 的数字与合同一致、每条问题都有 `evidence`、JSON 可解析。
 
 ## 输出 JSON
 
@@ -54,7 +59,7 @@
   "pass": false,
   "p0": [
     {
-      "code": "contract_missing|must_not_violated|pov|timeline|unknown_entity|canon_conflict",
+      "code": "contract_missing|must_not_violated|pov|timeline|unknown_entity|canon_conflict|volume_cap",
       "message": "问题描述",
       "evidence": "正文定位短句",
       "suggestion": "修复建议"
@@ -72,13 +77,12 @@
     "payoff": 1,
     "density": 1,
     "voice": 1,
-    "pacing": 1,
-    "hook_repeat": false
+    "pacing": 1
   },
   "contract_coverage": {
     "must_do_hit": 0,
     "must_do_total": 0,
     "must_not_hit": 0
   },
-  "verdict": "pass|repair|rewrite|human_review"
+  "verdict": "pass"
 }

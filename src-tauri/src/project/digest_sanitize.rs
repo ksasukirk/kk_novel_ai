@@ -45,6 +45,9 @@ const BABY_TERMS: &[&str] = &[
     "baby",
 ];
 
+/// 块摘要上限（提示词要求 200～400 字）。
+pub const BLOCK_DIGEST_MAX_CHARS: usize = 400;
+
 /// 去掉摘要中的婴儿相关词，并整理多余空白与标点。
 pub fn sanitize_block_digest(text: &str) -> String {
     let mut out = text.to_string();
@@ -101,6 +104,24 @@ fn tidy_digest(text: &str) -> String {
         .to_string()
 }
 
+/// 超出上限时按句末截断，避免半句或把整段记忆截没。
+pub fn clamp_block_digest(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= BLOCK_DIGEST_MAX_CHARS {
+        return text.trim().to_string();
+    }
+    let mut cut = BLOCK_DIGEST_MAX_CHARS;
+    if let Some(pos) = chars[..cut].iter().rposition(|c| {
+        matches!(
+            c,
+            '。' | '！' | '？' | '；' | '…' | '\n' | '.' | '!' | '?' | ';'
+        )
+    }) {
+        cut = pos + 1;
+    }
+    chars[..cut].iter().collect::<String>().trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +133,19 @@ mod tests {
         assert!(!cleaned.contains("婴儿"));
         assert!(!cleaned.contains("宝宝"));
         assert!(cleaned.contains("娜娜"));
+    }
+
+    #[test]
+    fn clamps_overlong_digest_at_sentence_end() {
+        let long = format!("{}。{}", "甲".repeat(300), "乙".repeat(300));
+        let clamped = clamp_block_digest(&long);
+        assert!(clamped.chars().count() <= BLOCK_DIGEST_MAX_CHARS + 1);
+        assert!(
+            !clamped.ends_with("甲"),
+            "应在句末截断: {}",
+            clamped.chars().count()
+        );
+        assert!(clamped.ends_with('。'));
+        assert_eq!(clamp_block_digest("短句。"), "短句。");
     }
 }
