@@ -497,7 +497,8 @@ onUnmounted(() => {
               appState.activeNav === 'chat' ||
               appState.activeNav === 'plan' ||
               appState.activeNav === 'loreHub' ||
-              appState.activeNav === 'more',
+              appState.activeNav === 'more' ||
+              appState.activeNav === 'editor',
           }"
         >
           <ChapterFlowBar v-if="appState.activeNav === 'editor'" />
@@ -810,6 +811,16 @@ onUnmounted(() => {
 
 .main-scroll-lock > * {
   flex: 1;
+  min-height: 0;
+}
+
+/* 写作页顶部的合同流固定高度，剩余空间全部给编辑器；整页不再滚动。 */
+.main-scroll-lock > .chapter-flow-bar {
+  flex: 0 0 auto;
+}
+
+.main-scroll-lock > :deep(.editor-layout) {
+  height: auto;
   min-height: 0;
 }
 
