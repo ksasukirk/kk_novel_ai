@@ -1059,6 +1059,30 @@ fn request_is_outline_run(req: &WritingRequest) -> bool {
         || instr.contains("【アウトライン実行")
 }
 
+/// 续写后的补写判定：先补字数，再补半句，最后补章纲缺口。
+/// 半句补完不受字数硬顶限制：宁可略超，也要以完整句收束。
+fn completeness_mode(
+    have: usize,
+    min_chars: usize,
+    soft_max: usize,
+    outline_run: bool,
+    incomplete: bool,
+    outline_missing: bool,
+    sentence_fills: u32,
+    max_sentence_fills: u32,
+) -> Option<&'static str> {
+    if have < min_chars && have < soft_max {
+        return Some("length");
+    }
+    if sentence_fills < max_sentence_fills && incomplete {
+        return Some("sentence");
+    }
+    if outline_run && have < soft_max && outline_missing {
+        return Some("outline");
+    }
+    None
+}
+
 fn completeness_goal(locale: &str, mode: &str) -> String {
     let loc = AppSettings::normalize_locale_code(locale);
     if mode == "sentence" {
@@ -2864,6 +2888,7 @@ pub async fn run_writing(
         let soft_max = settings.resolve_writing_max_chars() as usize;
         let hard_cap = settings.resolve_writing_hard_cap_chars() as usize;
         const MAX_FILLS: u32 = 6;
+        const MAX_SENTENCE_FILLS: u32 = 3;
         let outline_run = request_is_outline_run(req);
         let fill_ctx = build_length_fill_context(settings, req);
         let mut fill_i = 0u32;
@@ -2874,31 +2899,29 @@ pub async fn run_writing(
             }
             let have = text.chars().count();
             let need = min_chars.saturating_sub(have);
-            let need_length = have < min_chars;
-            // 半句补写最多两次，避免模型每次都在 max_tokens 处截断时把正文刷到几倍长。
-            let need_sentence =
-                sentence_fills < 2 && have < hard_cap && continuity::prose_incomplete(&text);
-            // 软上限后不再为章纲扩写，避免冲到旧 8000 帽
-            let need_outline = outline_run
-                && !need_length
-                && have < soft_max
-                && continuity::outline_hook_missing(&text, &fill_ctx.outline);
-            let mode = if need_length && have < soft_max {
-                "length"
-            } else if need_sentence {
-                "sentence"
-            } else if need_outline {
-                "outline"
-            } else {
+            let incomplete = continuity::prose_incomplete(&text);
+            let outline_missing =
+                outline_run && continuity::outline_hook_missing(&text, &fill_ctx.outline);
+            // 半句补完不受硬顶限制：正文超了字数也要先收束成完整句。
+            let Some(mode) = completeness_mode(
+                have,
+                min_chars,
+                soft_max,
+                outline_run,
+                incomplete,
+                outline_missing,
+                sentence_fills,
+                MAX_SENTENCE_FILLS,
+            ) else {
                 break;
             };
             // 硬顶只挡继续扩写。半句不按字数停：篇幅靠提示里的字数范围，正文不截断。
-            if have >= hard_cap && mode != "sentence" {
+            if mode != "sentence" && have >= hard_cap {
                 eprintln!("[writing] completeness hard-cap {have} >= {hard_cap}; skip {mode}");
                 break;
             }
             if mode != "sentence" && have >= soft_max {
-                eprintln!("[writing] soft-max {have} >= {soft_max}; skip {mode}");
+                eprintln!("[writing] completeness soft-max {have} >= {soft_max}; skip {mode}");
                 break;
             }
             fill_i += 1;
@@ -3034,6 +3057,13 @@ pub async fn run_writing(
                 "[writing] completeness-fill ended short: {} < {}",
                 text.chars().count(),
                 min_chars
+            );
+        }
+        if continuity::prose_incomplete(&text) {
+            eprintln!(
+                "[writing] still incomplete after {} fills ({} chars)",
+                fill_i,
+                text.chars().count()
             );
         }
     }
@@ -3277,9 +3307,10 @@ fn resolve_fallback_model(
 #[cfg(test)]
 mod tests {
     use super::{
-        extract_volume_constraints, format_known_tropes_compact, outline_continue_max_tokens,
-        outline_split_max_tokens, render_template, resolve_writing_options,
-        trim_user_prompt_to_budget, AppSettings, WritingRequest, WritingTask,
+        completeness_mode, extract_volume_constraints, format_known_tropes_compact,
+        outline_continue_max_tokens, outline_split_max_tokens, render_template,
+        resolve_writing_options, trim_user_prompt_to_budget, AppSettings, WritingRequest,
+        WritingTask,
     };
     use crate::project::LoreEntry;
 
@@ -3327,6 +3358,31 @@ mod tests {
         assert!(WritingTask::PlanVolume.is_analysis());
         assert!(WritingTask::QualityAudit.is_analysis());
         assert!(WritingTask::QualityRepair.is_analysis());
+    }
+
+    #[test]
+    fn completeness_finishes_sentence_even_over_hard_cap() {
+        let (min, soft) = (2048usize, 2765usize);
+        // 超字数但停在半句：仍然补句，不能被硬顶挡住。
+        assert_eq!(
+            completeness_mode(4000, min, soft, false, true, false, 0, 3),
+            Some("sentence")
+        );
+        // 已经完整收束：不再补。
+        assert_eq!(
+            completeness_mode(4000, min, soft, false, false, false, 0, 3),
+            None
+        );
+        // 未到下限：先补字数。
+        assert_eq!(
+            completeness_mode(1000, min, soft, false, true, false, 0, 3),
+            Some("length")
+        );
+        // 半句补写次数用尽后停止，避免无限补。
+        assert_eq!(
+            completeness_mode(4000, min, soft, false, true, false, 3, 3),
+            None
+        );
     }
 
     #[test]
