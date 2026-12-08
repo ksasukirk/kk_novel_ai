@@ -85,9 +85,7 @@ pub fn backup_app_and_novels(progress: &mut dyn FnMut(u64, u64, &str)) -> AppRes
     let app_data = app_data_dir()?;
     let novels = novels_dir()?;
     let stamp = Utc::now().format("%Y%m%d-%H%M%S");
-    let backup_root = app_data
-        .join("migrations")
-        .join(format!("backup_{stamp}"));
+    let backup_root = app_data.join("migrations").join(format!("backup_{stamp}"));
     fs::create_dir_all(&backup_root)?;
 
     let size_app = estimate_app_data_size(&app_data);

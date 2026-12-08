@@ -451,9 +451,7 @@ pub fn score_card(card: &WorkCatalogCard, tokens: &[String]) -> SearchHit {
             score += 70.0;
             push_field("title", &mut fields);
         }
-        if contains_ci(&tropes_hay, tok)
-            || card.tropes.iter().any(|t| titles_similar(t, tok))
-        {
+        if contains_ci(&tropes_hay, tok) || card.tropes.iter().any(|t| titles_similar(t, tok)) {
             score += if contains_ci(&tropes_hay, tok) {
                 50.0
             } else {
@@ -511,7 +509,16 @@ pub fn score_local(query: &str, cards: &[WorkCatalogCard]) -> Vec<SearchHit> {
 }
 
 fn compact_card(card: &WorkCatalogCard, id: &str) -> String {
-    let tropes = take_chars(&card.tropes.iter().take(16).cloned().collect::<Vec<_>>().join(" / "), 160);
+    let tropes = take_chars(
+        &card
+            .tropes
+            .iter()
+            .take(16)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" / "),
+        160,
+    );
     let chapters = take_chars(&card.chapters, 160);
     let raw = format!(
         "### {id}\ntitle: {}\nroot: {}\ngenre: {} {}\noutline: {}\ntropes: {}\nchapters: {}\nmemory: {}",

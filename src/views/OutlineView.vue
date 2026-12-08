@@ -15,7 +15,9 @@ import {
   hasStructuredOutline,
 } from "../utils/outlineMindTree.js";
 import { runOutlineToMindmap } from "../services/outlineMindmap.js";
-import { toastWarning, useToastError } from "../services/toast.js";
+import { generateOutlinePatch } from "../services/aiAssist.js";
+import { appConfirm } from "../services/confirmDialog.js";
+import { toastError, toastSuccess, toastWarning, useToastError } from "../services/toast.js";
 import { t } from "../i18n/index.js";
 
 const error = useToastError();
@@ -34,12 +36,33 @@ const mapBusy = ref(false);
 /** map | edit */
 const outlineTab = ref("map");
 
+// AI 大纲助手
+const aiOpen = ref(false);
+const aiPrompt = ref("");
+const aiBusy = ref(false);
+const aiApplying = ref(false);
+const aiStatus = ref("");
+const aiCost = ref(0);
+const aiPreview = ref(null);
+const aiUndo = ref(null);
+const aiUndoBusy = ref(false);
+const aiUpdateCount = computed(
+  () => (aiPreview.value?.chapter_updates || []).filter((x) => x.selected).length
+);
+const aiNewCount = computed(
+  () => (aiPreview.value?.new_chapters || []).filter((x) => x.selected).length
+);
+
 watch(
   () => [appState.projectRoot, appState.project && appState.project.book_outline],
   ([root, outline], prev) => {
     const next = String(outline || "");
     const prevRoot = prev && prev[0];
     const rootChanged = root !== prevRoot;
+    if (rootChanged) {
+      aiUndo.value = null;
+      aiPreview.value = null;
+    }
     const cur = String(bookOutlineDraft.value || "");
     if (!rootChanged && cur !== bookOutlineDraftSynced) {
       if (cur === next) bookOutlineDraftSynced = next;
@@ -276,6 +299,146 @@ async function saveBookOutlineField() {
   }
 }
 
+function normalizeAiOutline(json) {
+  const bookOutlines = String(json && json.book_outline ? json.book_outline : "").trim();
+  const updates = (Array.isArray(json && json.chapter_updates) ? json.chapter_updates : [])
+    .map((x) => ({
+      id: String((x && x.id) || "").trim(),
+      title: String((x && x.title) || "").trim(),
+      summary: String((x && x.summary) || "").trim(),
+      selected: true,
+    }))
+    .filter((x) => x.id || x.title);
+  const news = (Array.isArray(json && json.new_chapters) ? json.new_chapters : [])
+    .map((x) => ({
+      title: String((x && x.title) || "").trim(),
+      summary: String((x && x.summary) || "").trim(),
+      selected: true,
+    }))
+    .filter((x) => x.title);
+  return { book_outline: bookOutlines, chapter_updates: updates, new_chapters: news };
+}
+
+async function runAiOutline() {
+  if (aiBusy.value) return;
+  aiStatus.value = "";
+  if (!String(aiPrompt.value || "").trim()) {
+    toastWarning(t("aiAssist.needPrompt"));
+    return;
+  }
+  aiBusy.value = true;
+  aiPreview.value = null;
+  aiCost.value = 0;
+  try {
+    const { json, cost } = await generateOutlinePatch(aiPrompt.value);
+    aiCost.value = Number(cost || 0);
+    const next = normalizeAiOutline(json);
+    if (!next.book_outline && !next.chapter_updates.length && !next.new_chapters.length) {
+      throw new Error(t("aiAssist.empty"));
+    }
+    aiPreview.value = next;
+    aiStatus.value = t("aiAssist.preview");
+  } catch (e) {
+    toastError(String(e.message || e));
+  } finally {
+    aiBusy.value = false;
+  }
+}
+
+async function undoAiOutline() {
+  const snap = aiUndo.value;
+  if (!snap || aiUndoBusy.value) return;
+  const ok = await appConfirm(t("aiAssist.undoQ"), {
+    title: t("aiAssist.undo"),
+    confirmText: t("aiAssist.undo"),
+    cancelText: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok) return;
+  aiUndoBusy.value = true;
+  try {
+    await project.saveProjectMeta({
+      ...appState.project,
+      book_outline: snap.book_outline,
+    });
+    bookOutlineDraft.value = snap.book_outline;
+    bookOutlineDraftSynced = snap.book_outline;
+    for (const ch of snap.chapters) {
+      await project.updateChapterMeta(ch.id, { summary: ch.summary });
+      const draft = drafts.value[ch.id];
+      if (draft) draft.summary = ch.summary;
+    }
+    for (const id of [...snap.createdIds].reverse()) {
+      try {
+        await project.deleteChapter(id);
+      } catch {
+        /* 已被用户删除时忽略 */
+      }
+    }
+    aiUndo.value = null;
+    toastSuccess(t("aiAssist.undone"));
+  } catch (e) {
+    toastError(String(e.message || e));
+  } finally {
+    aiUndoBusy.value = false;
+  }
+}
+
+async function applyAiOutline() {
+  const p = aiPreview.value;
+  if (!p || aiApplying.value) return;
+  aiApplying.value = true;
+  const snapshot = {
+    book_outline: String(appState.project?.book_outline || ""),
+    chapters: (chapters.value || []).map((c) => ({
+      id: c.id,
+      summary: String(c.summary || ""),
+    })),
+    createdIds: [],
+  };
+  try {
+    const updatesToApply = p.chapter_updates.filter((u) => u.selected);
+    const newsToApply = p.new_chapters.filter((n) => n.selected);
+    if (!p.book_outline && !updatesToApply.length && !newsToApply.length) {
+      throw new Error(t("aiAssist.selectNone"));
+    }
+    if (p.book_outline) {
+      await project.saveProjectMeta({
+        ...appState.project,
+        book_outline: p.book_outline,
+      });
+      bookOutlineDraft.value = p.book_outline;
+      bookOutlineDraftSynced = p.book_outline;
+    }
+    for (const u of updatesToApply) {
+      const ch =
+        (u.id && chapters.value.find((c) => c.id === u.id)) ||
+        chapters.value.find((c) => String(c.title || "").trim() === u.title);
+      if (!ch) continue;
+      await project.updateChapterMeta(ch.id, { summary: u.summary });
+      const draft = drafts.value[ch.id];
+      if (draft) draft.summary = u.summary;
+    }
+    for (const n of newsToApply) {
+      const created = await project.createChapter(n.title, n.summary || "", {
+        load: false,
+      });
+      if (created && created.chapter && created.chapter.id) {
+        snapshot.createdIds.push(created.chapter.id);
+      }
+    }
+    aiUndo.value = snapshot;
+    aiPreview.value = null;
+    aiPrompt.value = "";
+    aiStatus.value = t("aiAssist.applied");
+    toastSuccess(t("aiAssist.applied"));
+  } catch (e) {
+    toastError(String(e.message || e));
+  } finally {
+    aiApplying.value = false;
+  }
+}
+
 async function saveVolume(id) {
   if (!appState.project) return;
   const d = volumeDrafts.value[id];
@@ -375,6 +538,85 @@ function useStructureTree() {
       <div v-show="outlineTab === 'edit'" class="outline-layout">
         <div class="outline-main">
           <div class="outline-scroll">
+            <div class="ai-assist">
+              <button type="button" class="ai-assist-head" @click="aiOpen = !aiOpen">
+                <span aria-hidden="true">{{ aiOpen ? "▾" : "▸" }}</span>
+                <strong>{{ $t("aiAssist.outlineTitle") }}</strong>
+                <span class="muted small">{{ $t("aiAssist.outlineHint") }}</span>
+              </button>
+              <div v-if="aiOpen" class="ai-assist-body">
+                <textarea
+                  v-model="aiPrompt"
+                  rows="2"
+                  :placeholder="$t('aiAssist.outlinePh')"
+                />
+                <div class="ai-assist-actions">
+                  <button
+                    type="button"
+                    class="app-btn app-btn-primary"
+                    :disabled="aiBusy || !aiPrompt.trim()"
+                    @click="runAiOutline"
+                  >
+                    {{ aiBusy ? $t("aiAssist.generating") : $t("aiAssist.generate") }}
+                  </button>
+                  <span v-if="aiStatus" class="muted small">{{ aiStatus }}</span>
+                  <span v-if="aiCost > 0" class="muted small">¥{{ aiCost.toFixed(4) }}</span>
+                </div>
+                <div v-if="aiPreview" class="ai-assist-preview">
+                  <p class="small"><strong>{{ $t("aiAssist.preview") }}</strong></p>
+                  <textarea :value="aiPreview.book_outline" rows="6" readonly />
+                  <ul v-if="aiPreview.chapter_updates.length" class="ai-assist-list">
+                    <li v-for="(u, i) in aiPreview.chapter_updates" :key="'u' + i">
+                      <label class="ai-check">
+                        <input v-model="u.selected" type="checkbox" />
+                        <strong>{{ u.title }}</strong>
+                        <span v-if="u.summary" class="muted"> — {{ u.summary.slice(0, 70) }}</span>
+                      </label>
+                    </li>
+                  </ul>
+                  <ul v-if="aiPreview.new_chapters.length" class="ai-assist-list">
+                    <li v-for="(n, i) in aiPreview.new_chapters" :key="'n' + i">
+                      <label class="ai-check">
+                        <input v-model="n.selected" type="checkbox" />
+                        <span class="muted">{{ $t("aiAssist.outlineNewLabel") }}</span>
+                        <strong>{{ n.title }}</strong>
+                      </label>
+                    </li>
+                  </ul>
+                  <p v-if="aiUpdateCount" class="muted small">
+                    {{ $t("aiAssist.outlineUpdates", { n: aiUpdateCount }) }}
+                  </p>
+                  <p v-if="aiNewCount" class="muted small">
+                    {{ $t("aiAssist.outlineNew", { n: aiNewCount }) }}
+                  </p>
+                  <div class="ai-assist-actions">
+                    <button
+                      type="button"
+                      class="app-btn app-btn-primary"
+                      :disabled="aiApplying"
+                      @click="applyAiOutline"
+                    >
+                      {{ $t("aiAssist.apply") }}
+                    </button>
+                    <button type="button" class="app-btn" @click="aiPreview = null">
+                      {{ $t("aiAssist.discard") }}
+                    </button>
+                  </div>
+                </div>
+                <div v-if="aiUndo" class="ai-assist-actions">
+                  <span class="muted small">{{ $t("aiAssist.undoHint") }}</span>
+                  <button
+                    type="button"
+                    class="app-btn"
+                    :disabled="aiUndoBusy"
+                    @click="undoAiOutline"
+                  >
+                    {{ aiUndoBusy ? $t("aiAssist.undoBusy") : $t("aiAssist.undo") }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div class="field">
               <label class="field-label">{{ $t("outline.book") }}</label>
               <textarea
@@ -425,6 +667,62 @@ function useStructureTree() {
 </template>
 
 <style scoped>
+.ai-assist {
+  border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  background: var(--surface, rgba(127, 127, 127, 0.05));
+}
+.ai-assist-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.ai-assist-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ai-assist-body textarea,
+.ai-assist-preview textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ai-assist-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-assist-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ai-assist-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 160px;
+  overflow: auto;
+}
+.ai-check {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
 .outline-panel {
   height: 100%;
   min-height: 0;

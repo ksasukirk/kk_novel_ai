@@ -18,7 +18,9 @@ impl CancelRegistry {
 
     pub fn register(&self, request_id: &str) -> Arc<AtomicBool> {
         let flag = Arc::new(AtomicBool::new(false));
-        self.inner.lock().insert(request_id.to_string(), flag.clone());
+        self.inner
+            .lock()
+            .insert(request_id.to_string(), flag.clone());
         flag
     }
 

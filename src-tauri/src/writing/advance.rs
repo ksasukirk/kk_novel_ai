@@ -57,9 +57,10 @@ pub fn build_dynamic_ban_list(recent: &str, must_not: &str) -> String {
     }
     // 近期正文若已出现否定对照，本轮强制禁止
     let bu_shi_n = recent.matches("不是").count();
-    let rhetorical_n = recent.matches("不是").count().saturating_add(
-        recent.matches("并非").count(),
-    );
+    let rhetorical_n = recent
+        .matches("不是")
+        .count()
+        .saturating_add(recent.matches("并非").count());
     // 粗检「不是…是」：有「不是」且同窗有「，是」或「而是」
     let has_contrast = (recent.contains("不是") || recent.contains("并非"))
         && (recent.contains("，是")
@@ -93,8 +94,7 @@ pub fn build_dynamic_ban_list(recent: &str, must_not: &str) -> String {
     if bans.is_empty() {
         "（暂无；仍禁止复述前文句子）".into()
     } else {
-        bans
-            .into_iter()
+        bans.into_iter()
             .take(15)
             .enumerate()
             .map(|(i, b)| format!("{}. {b}", i + 1))
@@ -198,9 +198,7 @@ pub fn build_direction_anchor(
     } else if let Some(pending) = first_in_progress_beat(beat_status) {
         parts.push(format!("当前节拍（仅推进此项，完成后即停）：{pending}"));
     } else if !must_do.trim().is_empty() {
-        parts.push(format!(
-            "本章必达（逐项兑现；未完成前不得收束）：{must_do}"
-        ));
+        parts.push(format!("本章必达（逐项兑现；未完成前不得收束）：{must_do}"));
     }
     if !instruction.trim().is_empty() && instruction != "（无额外指令）" {
         if outline_run {

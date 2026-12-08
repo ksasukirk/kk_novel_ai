@@ -112,7 +112,9 @@ impl TokenUsage {
     pub fn saturating_add_assign(&mut self, other: &TokenUsage) {
         let was_empty = self.is_zero();
         self.prompt_tokens = self.prompt_tokens.saturating_add(other.prompt_tokens);
-        self.completion_tokens = self.completion_tokens.saturating_add(other.completion_tokens);
+        self.completion_tokens = self
+            .completion_tokens
+            .saturating_add(other.completion_tokens);
         self.total_tokens = self.total_tokens.saturating_add(other.total_tokens);
         self.prompt_cache_hit_tokens = self
             .prompt_cache_hit_tokens
@@ -195,7 +197,10 @@ impl LmStudioClient {
     }
 
     fn chat_url(settings: &AppSettings) -> String {
-        format!("{}/chat/completions", settings.base_url.trim_end_matches('/'))
+        format!(
+            "{}/chat/completions",
+            settings.base_url.trim_end_matches('/')
+        )
     }
 
     fn models_url(settings: &AppSettings) -> String {
@@ -291,7 +296,10 @@ impl LmStudioClient {
     pub async fn probe_model(&self, settings: &AppSettings, model: &str) -> AppResult<()> {
         let ids = self.model_ids(settings).await?;
         if !ids.iter().any(|id| id == model) {
-            return Err(AppError::t_fmt("errors.modelNotInLmStudio", &[("model", model)]));
+            return Err(AppError::t_fmt(
+                "errors.modelNotInLmStudio",
+                &[("model", model)],
+            ));
         }
         // 短超时：未加载进内存的大模会卡住，尽快失败以便回退
         let probe_client = Self::with_timeout_secs(25);
@@ -319,7 +327,9 @@ impl LmStudioClient {
             .header("Authorization", format!("Bearer {}", settings.api_key))
             .send()
             .await
-            .map_err(|e| AppError::t_fmt("errors.cannotConnectLmStudio", &[("e", &e.to_string())]))?;
+            .map_err(|e| {
+                AppError::t_fmt("errors.cannotConnectLmStudio", &[("e", &e.to_string())])
+            })?;
         if !resp.status().is_success() {
             return Err(AppError::t_fmt(
                 "errors.lmStudioHealthFailed",
@@ -341,7 +351,9 @@ impl LmStudioClient {
             .header("Authorization", format!("Bearer {}", settings.api_key))
             .send()
             .await
-            .map_err(|e| AppError::t_fmt("errors.cannotConnectLmStudio", &[("e", &e.to_string())]))?;
+            .map_err(|e| {
+                AppError::t_fmt("errors.cannotConnectLmStudio", &[("e", &e.to_string())])
+            })?;
         if !resp.status().is_success() {
             return Err(AppError::t_fmt(
                 "errors.listModelsFailedHttp",
@@ -377,15 +389,12 @@ impl LmStudioClient {
             })?;
 
         let status = resp.status();
-        let raw = resp
-            .text()
-            .await
-            .map_err(|e| {
-                AppError::t_fmt(
-                    "errors.chatReadResponseFailed",
-                    &[("model", &model), ("e", &e.to_string())],
-                )
-            })?;
+        let raw = resp.text().await.map_err(|e| {
+            AppError::t_fmt(
+                "errors.chatReadResponseFailed",
+                &[("model", &model), ("e", &e.to_string())],
+            )
+        })?;
         let data: Value = serde_json::from_str(&raw).map_err(|e| {
             AppError::t_fmt(
                 "errors.chatJsonInvalid",
@@ -410,7 +419,10 @@ impl LmStudioClient {
         if data.get("error").is_some() {
             return Err(AppError::t_fmt(
                 "errors.chatApiError",
-                &[("model", &model), ("detail", &Self::format_api_error(&data))],
+                &[
+                    ("model", &model),
+                    ("detail", &Self::format_api_error(&data)),
+                ],
             ));
         }
         let text = Self::extract_message_content(&data).unwrap_or_default();
@@ -609,7 +621,10 @@ impl LmStudioClient {
             };
             if ok_upto == 0 {
                 if byte_buf.len() > 8 {
-                    return Err(AppError::t_fmt("errors.streamUtf8Invalid", &[("model", &model)]));
+                    return Err(AppError::t_fmt(
+                        "errors.streamUtf8Invalid",
+                        &[("model", &model)],
+                    ));
                 }
                 continue;
             }
@@ -645,8 +660,7 @@ impl LmStudioClient {
                 if let Some(data) = line.strip_prefix("data:") {
                     let data = data.trim();
                     if data == "[DONE]" {
-                        let usage =
-                            TokenUsage::or_estimate(api_usage.take(), messages, &full);
+                        let usage = TokenUsage::or_estimate(api_usage.take(), messages, &full);
                         return Ok(ChatResult { text: full, usage });
                     }
                     if let Ok(v) = serde_json::from_str::<Value>(data) {
@@ -702,7 +716,9 @@ impl LmStudioClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| AppError::t_fmt("errors.embeddingsRequestFailed", &[("e", &e.to_string())]))?;
+            .map_err(|e| {
+                AppError::t_fmt("errors.embeddingsRequestFailed", &[("e", &e.to_string())])
+            })?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();

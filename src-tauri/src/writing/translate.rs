@@ -177,8 +177,7 @@ pub async fn chapter_translate_json(
     } else {
         selection.to_string()
     };
-    let (translated, skipped, chunks) =
-        translate_prose(&text, locale, root, chapter_id).await?;
+    let (translated, skipped, chunks) = translate_prose(&text, locale, root, chapter_id).await?;
     Ok(json!({
         "ok": true,
         "text": translated,

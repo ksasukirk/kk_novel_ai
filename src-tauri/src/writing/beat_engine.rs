@@ -38,13 +38,9 @@ pub fn init_progress_from_beats(beats: &[SceneBeat]) -> ChapterBeatProgress {
 
 /// 将 progress 与当前 beats 列表对齐（新增 pending、移除已删 beat）
 pub fn sync_progress_with_beats(beats: &[SceneBeat], progress: &mut ChapterBeatProgress) {
-    let valid_ids: std::collections::HashSet<String> =
-        beats.iter().map(|b| b.id.clone()).collect();
+    let valid_ids: std::collections::HashSet<String> = beats.iter().map(|b| b.id.clone()).collect();
     progress.beats.retain(|id, _| valid_ids.contains(id));
-    let mut has_in_progress = progress
-        .beats
-        .values()
-        .any(|s| s == STATUS_IN_PROGRESS);
+    let mut has_in_progress = progress.beats.values().any(|s| s == STATUS_IN_PROGRESS);
     for b in beats {
         if !progress.beats.contains_key(&b.id) {
             let status = if !has_in_progress {
@@ -114,11 +110,7 @@ pub fn active_beat<'a>(
 }
 
 /// 强制指定 active_beat_id 为 in_progress（按纲续写队列注入）
-pub fn ensure_active_beat(
-    beats: &[SceneBeat],
-    progress: &mut ChapterBeatProgress,
-    beat_id: &str,
-) {
+pub fn ensure_active_beat(beats: &[SceneBeat], progress: &mut ChapterBeatProgress, beat_id: &str) {
     if !beats.iter().any(|b| b.id == beat_id) {
         return;
     }

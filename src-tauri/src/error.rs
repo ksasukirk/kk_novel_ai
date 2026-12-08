@@ -60,10 +60,7 @@ pub fn parse_json_at<T: DeserializeOwned>(text: &str, path: &Path) -> AppResult<
     serde_json::from_str(text).map_err(|e| {
         AppError::t_fmt(
             "errors.jsonInvalid",
-            &[
-                ("path", &path.display().to_string()),
-                ("e", &e.to_string()),
-            ],
+            &[("path", &path.display().to_string()), ("e", &e.to_string())],
         )
     })
 }

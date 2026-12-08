@@ -100,8 +100,12 @@ pub(crate) fn builtin_prompt_in_locale(name: &str, loc: &str) -> &'static str {
         ("ja", "continue_chapter.md") => include_str!("../prompts/ja/continue_chapter.md"),
         (_, "continue_chapter.md") => include_str!("../prompts/continue_chapter.md"),
 
-        ("en", "continue_chapter_cache.md") => include_str!("../prompts/en/continue_chapter_cache.md"),
-        ("ja", "continue_chapter_cache.md") => include_str!("../prompts/ja/continue_chapter_cache.md"),
+        ("en", "continue_chapter_cache.md") => {
+            include_str!("../prompts/en/continue_chapter_cache.md")
+        }
+        ("ja", "continue_chapter_cache.md") => {
+            include_str!("../prompts/ja/continue_chapter_cache.md")
+        }
         (_, "continue_chapter_cache.md") => include_str!("../prompts/continue_chapter_cache.md"),
 
         ("en", "same_slot_variant.md") => include_str!("../prompts/en/same_slot_variant.md"),
@@ -138,7 +142,9 @@ pub(crate) fn builtin_prompt_in_locale(name: &str, loc: &str) -> &'static str {
         ("ja", "rebuild_chapter_from_body.md") => {
             include_str!("../prompts/ja/rebuild_chapter_from_body.md")
         }
-        (_, "rebuild_chapter_from_body.md") => include_str!("../prompts/rebuild_chapter_from_body.md"),
+        (_, "rebuild_chapter_from_body.md") => {
+            include_str!("../prompts/rebuild_chapter_from_body.md")
+        }
 
         ("en", "cast_extract.md") => include_str!("../prompts/en/cast_extract.md"),
         ("ja", "cast_extract.md") => include_str!("../prompts/ja/cast_extract.md"),
@@ -208,12 +214,29 @@ pub(crate) fn builtin_prompt_in_locale(name: &str, loc: &str) -> &'static str {
         ("ja", "body_translate.md") => include_str!("../prompts/ja/body_translate.md"),
         (_, "body_translate.md") => include_str!("../prompts/body_translate.md"),
 
-        // 长篇生成任务（先提供中文，其它语言回退中文）
+        // 长篇生成任务：三语均已覆盖
+        ("en", "plan_volume.md") => include_str!("../prompts/en/plan_volume.md"),
+        ("ja", "plan_volume.md") => include_str!("../prompts/ja/plan_volume.md"),
         (_, "plan_volume.md") => include_str!("../prompts/plan_volume.md"),
+
+        ("en", "plan_arc.md") => include_str!("../prompts/en/plan_arc.md"),
+        ("ja", "plan_arc.md") => include_str!("../prompts/ja/plan_arc.md"),
         (_, "plan_arc.md") => include_str!("../prompts/plan_arc.md"),
+
+        ("en", "chapter_contract.md") => include_str!("../prompts/en/chapter_contract.md"),
+        ("ja", "chapter_contract.md") => include_str!("../prompts/ja/chapter_contract.md"),
         (_, "chapter_contract.md") => include_str!("../prompts/chapter_contract.md"),
+
+        ("en", "state_extract.md") => include_str!("../prompts/en/state_extract.md"),
+        ("ja", "state_extract.md") => include_str!("../prompts/ja/state_extract.md"),
         (_, "state_extract.md") => include_str!("../prompts/state_extract.md"),
+
+        ("en", "quality_audit.md") => include_str!("../prompts/en/quality_audit.md"),
+        ("ja", "quality_audit.md") => include_str!("../prompts/ja/quality_audit.md"),
         (_, "quality_audit.md") => include_str!("../prompts/quality_audit.md"),
+
+        ("en", "repair_chapter.md") => include_str!("../prompts/en/repair_chapter.md"),
+        ("ja", "repair_chapter.md") => include_str!("../prompts/ja/repair_chapter.md"),
         (_, "repair_chapter.md") => include_str!("../prompts/repair_chapter.md"),
 
         _ => "",

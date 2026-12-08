@@ -69,8 +69,8 @@ pub fn prompt_reset(name: String, locale: String) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn longform_config_get(root: String) -> Result<Value, String> {
-    let cfg = crate::longform::load_config(std::path::Path::new(&root))
-        .map_err(|e| e.to_string())?;
+    let cfg =
+        crate::longform::load_config(std::path::Path::new(&root)).map_err(|e| e.to_string())?;
     Ok(json!({ "config": cfg }))
 }
 
@@ -86,8 +86,7 @@ pub fn longform_config_save(
 
 #[tauri::command]
 pub fn longform_progress(root: String) -> Result<Value, String> {
-    let p = crate::longform::progress(std::path::Path::new(&root))
-        .map_err(|e| e.to_string())?;
+    let p = crate::longform::progress(std::path::Path::new(&root)).map_err(|e| e.to_string())?;
     Ok(json!({ "progress": p }))
 }
 
@@ -105,20 +104,16 @@ pub fn longform_contract_save(
     status: String,
     contract: Value,
 ) -> Result<Value, String> {
-    let row = crate::longform::save_contract(
-        std::path::Path::new(&root),
-        &chapter_id,
-        &status,
-        contract,
-    )
-    .map_err(|e| e.to_string())?;
+    let row =
+        crate::longform::save_contract(std::path::Path::new(&root), &chapter_id, &status, contract)
+            .map_err(|e| e.to_string())?;
     Ok(json!({ "contract": row }))
 }
 
 #[tauri::command]
 pub fn longform_contract_list(root: String) -> Result<Value, String> {
-    let rows = crate::longform::list_contracts(std::path::Path::new(&root))
-        .map_err(|e| e.to_string())?;
+    let rows =
+        crate::longform::list_contracts(std::path::Path::new(&root)).map_err(|e| e.to_string())?;
     Ok(json!({ "contracts": rows }))
 }
 
@@ -145,8 +140,8 @@ pub fn longform_plan_save(
 
 #[tauri::command]
 pub fn longform_plan_get(root: String, id: String) -> Result<Value, String> {
-    let row = crate::longform::get_plan(std::path::Path::new(&root), &id)
-        .map_err(|e| e.to_string())?;
+    let row =
+        crate::longform::get_plan(std::path::Path::new(&root), &id).map_err(|e| e.to_string())?;
     Ok(json!({ "plan": row }))
 }
 
@@ -176,12 +171,9 @@ pub fn longform_entity_list(
     kind: String,
     limit: Option<i64>,
 ) -> Result<Value, String> {
-    let rows = crate::longform::list_entities(
-        std::path::Path::new(&root),
-        &kind,
-        limit.unwrap_or(200),
-    )
-    .map_err(|e| e.to_string())?;
+    let rows =
+        crate::longform::list_entities(std::path::Path::new(&root), &kind, limit.unwrap_or(200))
+            .map_err(|e| e.to_string())?;
     Ok(json!({ "entities": rows }))
 }
 
@@ -291,8 +283,8 @@ pub fn longform_snapshot_get(root: String, chapter_id: String) -> Result<Value, 
 
 #[tauri::command]
 pub fn longform_state_summary(root: String) -> Result<Value, String> {
-    let summary = crate::longform::state_summary(std::path::Path::new(&root))
-        .map_err(|e| e.to_string())?;
+    let summary =
+        crate::longform::state_summary(std::path::Path::new(&root)).map_err(|e| e.to_string())?;
     Ok(json!({ "summary": summary }))
 }
 
@@ -348,12 +340,9 @@ pub fn longform_audit_text(
     chapter_id: String,
     text: String,
 ) -> Result<Value, String> {
-    let audit = crate::longform::deterministic_audit(
-        std::path::Path::new(&root),
-        &chapter_id,
-        &text,
-    )
-    .map_err(|e| e.to_string())?;
+    let audit =
+        crate::longform::deterministic_audit(std::path::Path::new(&root), &chapter_id, &text)
+            .map_err(|e| e.to_string())?;
     Ok(json!({ "audit": audit }))
 }
 
@@ -364,13 +353,9 @@ pub fn longform_quality_save(
     verdict: String,
     report: Value,
 ) -> Result<Value, String> {
-    let row = crate::longform::save_quality(
-        std::path::Path::new(&root),
-        &chapter_id,
-        &verdict,
-        report,
-    )
-    .map_err(|e| e.to_string())?;
+    let row =
+        crate::longform::save_quality(std::path::Path::new(&root), &chapter_id, &verdict, report)
+            .map_err(|e| e.to_string())?;
     Ok(json!({ "quality": row }))
 }
 
@@ -395,20 +380,16 @@ pub fn longform_pacing_audit(
                 .map(|c| c.genre_pack)
                 .unwrap_or_else(|_| "auto".into())
         });
-    let audit = crate::longform::pacing::audit(
-        std::path::Path::new(&root),
-        &chapter_id,
-        &text,
-        &genre,
-    )
-    .map_err(|e| e.to_string())?;
+    let audit =
+        crate::longform::pacing::audit(std::path::Path::new(&root), &chapter_id, &text, &genre)
+            .map_err(|e| e.to_string())?;
     Ok(json!({ "audit": audit }))
 }
 
 #[tauri::command]
 pub fn longform_metrics(root: String) -> Result<Value, String> {
-    let metrics = crate::longform::metrics(std::path::Path::new(&root))
-        .map_err(|e| e.to_string())?;
+    let metrics =
+        crate::longform::metrics(std::path::Path::new(&root)).map_err(|e| e.to_string())?;
     Ok(json!({ "metrics": metrics }))
 }
 
@@ -430,7 +411,10 @@ pub async fn llm_list_models() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn llm_chat(messages: Vec<ChatMessage>, options: Option<ChatOptions>) -> Result<Value, String> {
+pub async fn llm_chat(
+    messages: Vec<ChatMessage>,
+    options: Option<ChatOptions>,
+) -> Result<Value, String> {
     api::llm_chat(messages, options.unwrap_or_default())
         .await
         .map_err(Into::into)
@@ -471,28 +455,24 @@ pub async fn llm_chat_stream(
     cancel_reg.remove(&request_id);
     match result {
         Ok(r) => {
-            let model = opts
-                .model
-                .clone()
-                .unwrap_or_else(|| settings.model.clone());
-            let (log_id, cost_cny) =
-                match crate::genlog::record_llm_call(
-                    "llm_chat",
-                    "",
-                    "",
-                    &r.text,
-                    &r.text,
-                    "llm_chat_stream",
-                    false,
-                    &model,
-                    "",
-                    &messages,
-                    Some(r.usage.clone()),
-                    &settings,
-                ) {
-                    Ok(entry) => (entry.id, entry.cost_cny),
-                    Err(_) => (String::new(), 0.0),
-                };
+            let model = opts.model.clone().unwrap_or_else(|| settings.model.clone());
+            let (log_id, cost_cny) = match crate::genlog::record_llm_call(
+                "llm_chat",
+                "",
+                "",
+                &r.text,
+                &r.text,
+                "llm_chat_stream",
+                false,
+                &model,
+                "",
+                &messages,
+                Some(r.usage.clone()),
+                &settings,
+            ) {
+                Ok(entry) => (entry.id, entry.cost_cny),
+                Err(_) => (String::new(), 0.0),
+            };
             let _ = app.emit(
                 "llm-done",
                 json!({
@@ -545,11 +525,56 @@ pub async fn writing_run(
 }
 
 #[tauri::command]
-pub fn ipc_prepare_ack(
-    prepare_reg: State<'_, Arc<PrepareRegistry>>,
-    prepare_id: String,
-) -> Value {
+pub fn ipc_prepare_ack(prepare_reg: State<'_, Arc<PrepareRegistry>>, prepare_id: String) -> Value {
     crate::ipc::prepare_ack(prepare_reg.inner(), &prepare_id)
+}
+
+/// 长篇单章流水线：合同 → 正文 → 审计 → 修复 → 提交 → 状态抽取
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn longform_run_chapter(
+    app: AppHandle,
+    root: String,
+    chapter_id: String,
+    force: Option<bool>,
+    repair: Option<bool>,
+    dry_run: Option<bool>,
+    max_p0_retries: Option<usize>,
+) -> Result<Value, String> {
+    let app2 = app.clone();
+    let cid = chapter_id.clone();
+    let on_step: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |step: &str| {
+        let _ = app2.emit(
+            "longform-run-progress",
+            json!({ "chapter_id": cid, "step": step }),
+        );
+    });
+    let out = api::longform_run_chapter(
+        &root,
+        &chapter_id,
+        force.unwrap_or(false),
+        repair.unwrap_or(true),
+        dry_run.unwrap_or(false),
+        max_p0_retries.unwrap_or(2),
+        Some(on_step),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    if out.committed {
+        crate::rag::spawn_index_chapter(root.clone(), chapter_id.clone(), out.text.clone());
+    }
+    serde_json::to_value(out).map_err(|e| e.to_string())
+}
+
+/// 前端回传 UI 自动化结果
+#[tauri::command]
+pub fn automation_reply(
+    automation_reg: State<'_, Arc<crate::automation::AutomationRegistry>>,
+    id: String,
+    result: Value,
+) -> Result<Value, String> {
+    let ok = automation_reg.resolve(&id, result);
+    Ok(json!({ "ok": ok }))
 }
 
 #[tauri::command]
@@ -597,10 +622,8 @@ pub async fn project_import_directory(
     root: String,
     max_depth: Option<u32>,
 ) -> Result<Value, String> {
-    run_blocking(move || {
-        api::project_import_directory(&root, max_depth).map_err(|e| e.to_string())
-    })
-    .await
+    run_blocking(move || api::project_import_directory(&root, max_depth).map_err(|e| e.to_string()))
+        .await
 }
 
 #[tauri::command]
@@ -663,14 +686,9 @@ pub fn chapter_read(root: String, chapter_id: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn chapters_peek_batch(
-    root: String,
-    chapter_ids: Vec<String>,
-) -> Result<Value, String> {
-    run_blocking(move || {
-        api::chapters_peek_batch(&root, &chapter_ids).map_err(|e| e.to_string())
-    })
-    .await
+pub async fn chapters_peek_batch(root: String, chapter_ids: Vec<String>) -> Result<Value, String> {
+    run_blocking(move || api::chapters_peek_batch(&root, &chapter_ids).map_err(|e| e.to_string()))
+        .await
 }
 
 #[tauri::command]
@@ -695,7 +713,49 @@ pub fn chapter_write(
 }
 
 #[tauri::command]
-pub fn chapter_create(root: String, title: String, summary: Option<String>) -> Result<Value, String> {
+pub async fn chapters_search(
+    root: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Value, String> {
+    run_blocking(move || api::chapters_search(&root, &query, limit).map_err(|e| e.to_string()))
+        .await
+}
+
+#[tauri::command]
+pub fn chapter_history_list(root: String, chapter_id: String) -> Result<Value, String> {
+    api::chapter_history_list(&root, &chapter_id).map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn chapter_history_read(
+    root: String,
+    chapter_id: String,
+    name: String,
+) -> Result<Value, String> {
+    api::chapter_history_read(&root, &chapter_id, &name).map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn chapter_history_restore(
+    root: String,
+    chapter_id: String,
+    name: String,
+) -> Result<Value, String> {
+    api::chapter_history_restore(&root, &chapter_id, &name).map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn chapter_history_clear(root: String, chapter_id: String) -> Result<Value, String> {
+    api::chapter_history_clear(&root, &chapter_id).map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn chapter_create(
+    root: String,
+    title: String,
+    summary: Option<String>,
+) -> Result<Value, String> {
     api::chapter_create(&root, &title, summary.as_deref().unwrap_or("")).map_err(Into::into)
 }
 
@@ -843,8 +903,11 @@ pub async fn lore_list(root: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn lore_list_scoped(root: String) -> Result<Value, String> {
-    run_blocking(move || api::lore_list_scoped(&root).map_err(|e| e.to_string())).await
+pub async fn lore_list_scoped(root: String, lite: Option<bool>) -> Result<Value, String> {
+    run_blocking(move || {
+        api::lore_list_scoped(&root, lite.unwrap_or(false)).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -879,10 +942,8 @@ pub async fn trope_summary_status(roots: Vec<String>) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn project_ensure_characters_link(root: String) -> Result<Value, String> {
-    run_blocking(move || {
-        api::project_ensure_characters_link(&root).map_err(|e| e.to_string())
-    })
-    .await
+    run_blocking(move || api::project_ensure_characters_link(&root).map_err(|e| e.to_string()))
+        .await
 }
 
 #[tauri::command]
@@ -935,6 +996,16 @@ pub async fn export_txt(root: String, output: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub async fn export_markdown(root: String, output: String) -> Result<Value, String> {
+    run_blocking(move || api::export_markdown(&root, &output).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
+pub async fn export_docx(root: String, output: String) -> Result<Value, String> {
+    run_blocking(move || api::export_docx(&root, &output).map_err(|e| e.to_string())).await
+}
+
+#[tauri::command]
 pub async fn export_epub(root: String, output: String) -> Result<Value, String> {
     run_blocking(move || api::export_epub(&root, &output).map_err(|e| e.to_string())).await
 }
@@ -957,6 +1028,23 @@ pub async fn import_novel_txt(
     translate_locale: Option<String>,
 ) -> Result<Value, String> {
     api::import_novel_txt(
+        &file,
+        title.as_deref().unwrap_or(""),
+        translate_titles.unwrap_or(false),
+        translate_locale.as_deref().unwrap_or(""),
+    )
+    .await
+    .map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn import_novel_epub(
+    file: String,
+    title: Option<String>,
+    translate_titles: Option<bool>,
+    translate_locale: Option<String>,
+) -> Result<Value, String> {
+    api::import_novel_epub(
         &file,
         title.as_deref().unwrap_or(""),
         translate_titles.unwrap_or(false),
@@ -1093,8 +1181,7 @@ pub async fn rebuild_structure_from_prose(
 
 #[tauri::command]
 pub async fn import_apply_pending(root: String, job_id: String) -> Result<Value, String> {
-    run_blocking(move || api::import_apply_pending(&root, &job_id).map_err(|e| e.to_string()))
-        .await
+    run_blocking(move || api::import_apply_pending(&root, &job_id).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
@@ -1151,7 +1238,11 @@ pub fn stats_set_goal(root: String, goal_chars: u64) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn chapter_push_history(root: String, chapter_id: String, content: String) -> Result<Value, String> {
+pub fn chapter_push_history(
+    root: String,
+    chapter_id: String,
+    content: String,
+) -> Result<Value, String> {
     api::chapter_push_history(&root, &chapter_id, &content).map_err(Into::into)
 }
 
@@ -1200,13 +1291,16 @@ pub fn gen_log_list(limit: Option<u32>) -> Result<Value, String> {
     genlog::list_as_json(limit.unwrap_or(50) as usize).map_err(Into::into)
 }
 
+/// 清理旧生成履历（默认保留 3000 条），可压缩 activity.sqlite。
+#[tauri::command]
+pub async fn genlog_prune(keep: Option<usize>, vacuum: Option<bool>) -> Result<Value, String> {
+    run_blocking(move || api::genlog_prune(keep, vacuum).map_err(|e| e.to_string())).await
+}
+
 #[tauri::command]
 pub fn project_gen_log_list(root: String, limit: Option<u32>) -> Result<Value, String> {
-    crate::project_genlog::list_as_json(
-        std::path::Path::new(&root),
-        limit.unwrap_or(200) as usize,
-    )
-    .map_err(Into::into)
+    crate::project_genlog::list_as_json(std::path::Path::new(&root), limit.unwrap_or(200) as usize)
+        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -1267,6 +1361,7 @@ pub async fn update_download(
     asset_name: String,
     latest: String,
     api_download_url: Option<String>,
+    sha256_url: Option<String>,
 ) -> Result<Value, String> {
     crate::update::download_update(
         app,
@@ -1274,6 +1369,7 @@ pub async fn update_download(
         asset_name,
         latest,
         api_download_url.unwrap_or_default(),
+        sha256_url.unwrap_or_default(),
     )
     .await
     .map_err(Into::into)
@@ -1295,9 +1391,7 @@ pub fn open_external_url(url: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn image_generate(
-    request: crate::image::ImageGenerateRequest,
-) -> Result<Value, String> {
+pub async fn image_generate(request: crate::image::ImageGenerateRequest) -> Result<Value, String> {
     let settings = crate::settings::load_settings().map_err(Into::<String>::into)?;
     crate::image::generate(&settings, request)
         .await

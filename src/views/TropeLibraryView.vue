@@ -503,7 +503,7 @@ async function onScanImport() {
     const name = importTitle.value.trim() || base.trim() || t("knowledge.untitledKb");
     appState.statusMessage = t("knowledge.importingStatus");
     const opened = await kb.importIntoKb("", filePath, name, { applyKb: false });
-    appState.activeNav = "tropes";
+    appState.activeNav = appState.uiMode === "full" ? "tropes" : "loreHub";
     const n =
       Number(opened.chapter_count) ||
       ((opened.project && opened.project.chapters) || []).length;

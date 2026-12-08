@@ -16,8 +16,8 @@ use super::{
 use crate::error::{AppError, AppResult};
 use crate::genlog::GenLogEntry;
 use crate::paths::{
-    app_data_dir, character_roster_dir, novels_dir, settings_path, trope_library_dir,
-    universal_kb_dir, usage_ledger_path, gen_log_path, kb_registry_path,
+    app_data_dir, character_roster_dir, gen_log_path, kb_registry_path, novels_dir, settings_path,
+    trope_library_dir, universal_kb_dir, usage_ledger_path,
 };
 use crate::project;
 use crate::settings::AppSettings;
@@ -228,12 +228,7 @@ fn migration_run_inner() -> AppResult<Value> {
         checkpoint.backup_path = Some(backup.to_string_lossy().to_string());
         checkpoint.stage = "backup".into();
         save_checkpoint(&checkpoint)?;
-        app_store::write_migration_state(
-            false,
-            checkpoint.backup_path.as_deref(),
-            None,
-            None,
-        )?;
+        app_store::write_migration_state(false, checkpoint.backup_path.as_deref(), None, None)?;
     }
     report("backup", "backup_done", 1, 1);
 
@@ -272,7 +267,12 @@ fn migration_run_inner() -> AppResult<Value> {
     for (i, root) in roots.iter().enumerate() {
         let key = root.to_string_lossy().to_string();
         if checkpoint.completed_works.iter().any(|x| x == &key) {
-            report("works", &format!("skip {key}"), (i + 1) as u64, total.max(1));
+            report(
+                "works",
+                &format!("skip {key}"),
+                (i + 1) as u64,
+                total.max(1),
+            );
             continue;
         }
         // 跳过已是 sqlite 且无 project.json 的
@@ -282,7 +282,10 @@ fn migration_run_inner() -> AppResult<Value> {
         }
         report(
             "works",
-            &format!("work {}", root.file_name().and_then(|s| s.to_str()).unwrap_or("?")),
+            &format!(
+                "work {}",
+                root.file_name().and_then(|s| s.to_str()).unwrap_or("?")
+            ),
             i as u64,
             total.max(1),
         );
@@ -402,8 +405,8 @@ fn migrate_characters() -> AppResult<()> {
     let opened: AppResult<project::OpenedProject> = project::open_project_fs(&root).or_else(|_| {
         let text = fs::read_to_string(root.join("project.json"))
             .map_err(|e| AppError::msg(e.to_string()))?;
-        let project: project::NovelProject = serde_json::from_str(&text)
-            .map_err(|e| AppError::msg(e.to_string()))?;
+        let project: project::NovelProject =
+            serde_json::from_str(&text).map_err(|e| AppError::msg(e.to_string()))?;
         Ok(project::OpenedProject {
             root: root.clone(),
             project,
@@ -511,7 +514,11 @@ fn migrate_one_work(root: &Path) -> AppResult<()> {
                 if p.extension().and_then(|s| s.to_str()) != Some("json") {
                     continue;
                 }
-                let id = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                let id = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
                 if let Ok(text) = fs::read_to_string(&p) {
                     if let Ok(v) = serde_json::from_str(&text) {
                         let _ = work_store::save_genblocks(root, &id, &v);
@@ -529,7 +536,11 @@ fn migrate_one_work(root: &Path) -> AppResult<()> {
                 if p.extension().and_then(|s| s.to_str()) != Some("json") {
                     continue;
                 }
-                let id = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                let id = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
                 if let Ok(text) = fs::read_to_string(&p) {
                     if let Ok(v) = serde_json::from_str(&text) {
                         let _ = work_store::save_beat_progress(root, &id, &v);

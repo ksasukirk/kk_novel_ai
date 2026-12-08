@@ -52,11 +52,7 @@ pub fn replace_kind(kind: &str, entries: &[LoreEntry]) -> AppResult<()> {
 }
 
 fn upsert_tx(tx: &rusqlite::Transaction<'_>, table: &str, e: &LoreEntry) -> AppResult<()> {
-    let tags = e
-        .attrs
-        .get("tags")
-        .cloned()
-        .unwrap_or_else(|| "[]".into());
+    let tags = e.attrs.get("tags").cloned().unwrap_or_else(|| "[]".into());
     let sql = format!(
         "INSERT INTO {table}(id, title, content, keywords_json, tags_json, attrs_json,
             links_json, sources_json, unique_flag, updated_at, snippet)
@@ -98,10 +94,7 @@ pub fn upsert_entry(e: &LoreEntry) -> AppResult<()> {
         if other == table {
             continue;
         }
-        let _ = tx.execute(
-            &format!("DELETE FROM {other} WHERE id = ?1"),
-            params![e.id],
-        );
+        let _ = tx.execute(&format!("DELETE FROM {other} WHERE id = ?1"), params![e.id]);
     }
     upsert_tx(&tx, table, e)?;
     tx.commit().map_err(|e| AppError::msg(e.to_string()))?;
@@ -111,11 +104,8 @@ pub fn upsert_entry(e: &LoreEntry) -> AppResult<()> {
 pub fn delete_entry(kind: &str, id: &str) -> AppResult<()> {
     let table = table_for_kind(kind);
     let conn = open_library_db()?;
-    conn.execute(
-        &format!("DELETE FROM {table} WHERE id = ?1"),
-        params![id],
-    )
-    .map_err(|e| AppError::msg(e.to_string()))?;
+    conn.execute(&format!("DELETE FROM {table} WHERE id = ?1"), params![id])
+        .map_err(|e| AppError::msg(e.to_string()))?;
     Ok(())
 }
 

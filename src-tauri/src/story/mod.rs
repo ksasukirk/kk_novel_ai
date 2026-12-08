@@ -351,7 +351,10 @@ pub fn save_storyboard(root: &Path, board: &StoryboardStore) -> AppResult<()> {
 
 pub fn plot_for_prompt(plot: &PlotStore, focus_arc_ids: &[String]) -> String {
     let mut arcs: Vec<&StoryArc> = if focus_arc_ids.is_empty() {
-        plot.arcs.iter().filter(|a| a.status == "active" || a.status == "planted").collect()
+        plot.arcs
+            .iter()
+            .filter(|a| a.status == "active" || a.status == "planted")
+            .collect()
     } else {
         plot.arcs
             .iter()
@@ -403,7 +406,10 @@ pub fn timeline_for_prompt(tl: &TimelineStore, limit: usize) -> String {
     for e in &evs[start..] {
         out.push_str(&format!(
             "- [{}] {} | {} | {}\n",
-            e.story_time, e.title, e.summary, e.location.as_deref().unwrap_or("")
+            e.story_time,
+            e.title,
+            e.summary,
+            e.location.as_deref().unwrap_or("")
         ));
     }
     out
@@ -583,7 +589,11 @@ pub fn apply_story_patch(root: &Path, patch: &Value) -> AppResult<Value> {
             .push(json!("facts"));
     }
 
-    if report["updated"].as_array().map(|a| a.is_empty()).unwrap_or(true) {
+    if report["updated"]
+        .as_array()
+        .map(|a| a.is_empty())
+        .unwrap_or(true)
+    {
         return Err(AppError::t("errors.patchNoRecognizedFields"));
     }
     Ok(report)
@@ -613,7 +623,10 @@ pub fn dashboard_summary(root: &Path) -> AppResult<Value> {
     let main = plot.arcs.iter().find(|a| a.kind == "main");
     let mut events = tl.events.clone();
     events.sort_by(|a, b| a.story_time.cmp(&b.story_time));
-    let current_story_time = events.last().map(|e| e.story_time.clone()).unwrap_or_default();
+    let current_story_time = events
+        .last()
+        .map(|e| e.story_time.clone())
+        .unwrap_or_default();
     Ok(json!({
         "ok": true,
         "open_promises": open_promises,

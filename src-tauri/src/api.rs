@@ -69,10 +69,7 @@ pub async fn llm_list_models() -> AppResult<Value> {
 pub async fn llm_chat(messages: Vec<ChatMessage>, options: ChatOptions) -> AppResult<Value> {
     let s = settings::load_settings()?;
     let r = LmStudioClient::new().chat(&s, &messages, &options).await?;
-    let model = options
-        .model
-        .clone()
-        .unwrap_or_else(|| s.model.clone());
+    let model = options.model.clone().unwrap_or_else(|| s.model.clone());
     let entry = genlog::record_llm_call(
         "llm_chat",
         "",
@@ -125,7 +122,11 @@ pub(crate) fn log_and_enrich_outcome(
     out
 }
 
-fn writing_outcome_json(out: &writing::WritingOutcome, task: &str, settings: &AppSettings) -> Value {
+fn writing_outcome_json(
+    out: &writing::WritingOutcome,
+    task: &str,
+    settings: &AppSettings,
+) -> Value {
     json!({
         "ok": true,
         "text": out.text,
@@ -165,7 +166,11 @@ pub fn project_create(root: &str, title: &str) -> AppResult<Value> {
 /// 默认在软件运行根目录/novels 下按书名建独立文件夹（重名自动加数字）
 pub fn project_create_in_novels(title: &str) -> AppResult<Value> {
     let title = title.trim();
-    let title = if title.is_empty() { "未命名小说" } else { title };
+    let title = if title.is_empty() {
+        "未命名小说"
+    } else {
+        title
+    };
     let root = crate::paths::allocate_novel_folder(title)?;
     std::fs::create_dir_all(&root)?;
     let opened = project::create_project(&root, title)?;
@@ -195,21 +200,22 @@ pub fn novels_list_projects() -> AppResult<Value> {
 
     let mut push_root = |root: &Path, title_hint: Option<&str>| {
         let root_s = root.to_string_lossy().to_string();
-        let key = root_s.replace('\\', "/").trim_end_matches('/').to_lowercase();
+        let key = root_s
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_lowercase();
         if key.is_empty() || !seen.insert(key) {
             return;
         }
         let (title, kind) = match project::open_project(root) {
             Ok(opened) => (opened.project.title.clone(), opened.project.kind.clone()),
             Err(_) => (
-                title_hint
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| {
-                        root.file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("未命名小说")
-                            .to_string()
-                    }),
+                title_hint.map(|s| s.to_string()).unwrap_or_else(|| {
+                    root.file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("未命名小说")
+                        .to_string()
+                }),
                 "novel".into(),
             ),
         };
@@ -291,7 +297,11 @@ fn novel_roots_from_list() -> AppResult<Vec<(String, String)>> {
             if root.is_empty() {
                 continue;
             }
-            let title = it.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = it
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             roots.push((root.to_string(), title));
         }
     }
@@ -498,8 +508,7 @@ pub fn recent_projects_prune_stale() -> AppResult<Value> {
         }
     }
     let catalog_pruned = crate::project::work_catalog::prune_missing_roots().unwrap_or(0);
-    let changed =
-        !removed.is_empty() || !removed_kb.is_empty() || catalog_pruned > 0 || last_fixed;
+    let changed = !removed.is_empty() || !removed_kb.is_empty() || catalog_pruned > 0 || last_fixed;
     if changed {
         settings::save_settings(&s)?;
     }
@@ -538,10 +547,7 @@ pub fn project_delete(root: &str, purge: bool) -> AppResult<Value> {
             ));
         }
         if !had_work_root {
-            return Err(AppError::t_fmt(
-                "errors.purgeNoWorkRoot",
-                &[("root", root)],
-            ));
+            return Err(AppError::t_fmt("errors.purgeNoWorkRoot", &[("root", root)]));
         }
         if path.exists() {
             fs::remove_dir_all(path).map_err(|e| {
@@ -862,9 +868,9 @@ pub fn project_apply_title(root: &str, title: &str, rename_folder: bool) -> AppR
         .to_string();
 
     if rename_folder {
-        let parent = path
-            .parent()
-            .ok_or_else(|| AppError::t_fmt("errors.cannotResolveProjectParent", &[("root", root)]))?;
+        let parent = path.parent().ok_or_else(|| {
+            AppError::t_fmt("errors.cannotResolveProjectParent", &[("root", root)])
+        })?;
         let dest = crate::paths::allocate_folder_in_parent(parent, &title, path)?;
         if dest != path {
             // 先丢掉旧路径缓存，避免改名后旧 root 命中缓存并 create_dir 复活空壳
@@ -991,6 +997,31 @@ pub fn chapter_write(
     Ok(json!({ "ok": true }))
 }
 
+pub fn chapters_search(root: &str, query: &str, limit: Option<usize>) -> AppResult<Value> {
+    let items = project::search_chapters(Path::new(root), query, limit.unwrap_or(50))?;
+    Ok(json!({ "ok": true, "items": items }))
+}
+
+pub fn chapter_history_list(root: &str, chapter_id: &str) -> AppResult<Value> {
+    let items = project::list_chapter_history(Path::new(root), chapter_id)?;
+    Ok(json!({ "ok": true, "items": items }))
+}
+
+pub fn chapter_history_read(root: &str, chapter_id: &str, name: &str) -> AppResult<Value> {
+    let content = project::read_chapter_history(Path::new(root), chapter_id, name)?;
+    Ok(json!({ "ok": true, "content": content }))
+}
+
+pub fn chapter_history_restore(root: &str, chapter_id: &str, name: &str) -> AppResult<Value> {
+    project::restore_chapter_history(Path::new(root), chapter_id, name)?;
+    Ok(json!({ "ok": true }))
+}
+
+pub fn chapter_history_clear(root: &str, chapter_id: &str) -> AppResult<Value> {
+    let removed = project::clear_chapter_history(Path::new(root), chapter_id)?;
+    Ok(json!({ "ok": true, "removed": removed }))
+}
+
 pub fn chapter_create(root: &str, title: &str, summary: &str) -> AppResult<Value> {
     let meta = project::create_chapter(Path::new(root), title, summary)?;
     Ok(json!({ "ok": true, "chapter": meta }))
@@ -1016,8 +1047,7 @@ pub fn beat_progress_get(root: &str, chapter_id: &str) -> AppResult<Value> {
 }
 
 pub fn beat_progress_advance(root: &str, chapter_id: &str, beat_id: &str) -> AppResult<Value> {
-    let progress =
-        crate::writing::beat_progress_advance(Path::new(root), chapter_id, beat_id)?;
+    let progress = crate::writing::beat_progress_advance(Path::new(root), chapter_id, beat_id)?;
     Ok(json!({ "ok": true, "progress": progress }))
 }
 
@@ -1036,10 +1066,14 @@ pub fn lore_list(root: &str) -> AppResult<Value> {
 }
 
 /// 列出本篇 + 全局角色仓（带 scope），供设定页分栏
-pub fn lore_list_scoped(novel_root: &str) -> AppResult<Value> {
+pub fn lore_list_scoped(novel_root: &str, lite: bool) -> AppResult<Value> {
     let local = project::list_lore(Path::new(novel_root))?;
     let library_root = crate::kb::ensure_trope_library()?;
-    let library = crate::kb::list_trope_library_entries();
+    let library = if lite {
+        crate::kb::list_trope_library_entries_lite()
+    } else {
+        crate::kb::list_trope_library_entries()
+    };
     let roster = crate::kb::ensure_character_roster()?;
     let global = project::list_lore(&roster.root)?;
     let local_items: Vec<Value> = local
@@ -1138,7 +1172,12 @@ pub fn project_ensure_characters_link(root: &str) -> AppResult<Value> {
     let mut opened = project::open_project(Path::new(root))?;
     let marker = crate::kb::CHARACTERS_MARKER.to_string();
     let _ = crate::kb::ensure_character_roster()?;
-    if !opened.project.linked_kb_roots.iter().any(|l| l == &marker || l == "characters") {
+    if !opened
+        .project
+        .linked_kb_roots
+        .iter()
+        .any(|l| l == &marker || l == "characters")
+    {
         opened.project.linked_kb_roots.insert(0, marker);
         project::save_project_meta(Path::new(root), &opened.project)?;
     }
@@ -1177,11 +1216,7 @@ pub fn memory_upsert_block_note(
 }
 
 /// 删除指定块记忆笔记
-pub fn memory_remove_block_note(
-    root: &str,
-    chapter_id: &str,
-    block_key: &str,
-) -> AppResult<Value> {
+pub fn memory_remove_block_note(root: &str, chapter_id: &str, block_key: &str) -> AppResult<Value> {
     let removed = project::remove_block_note(Path::new(root), chapter_id, block_key)?;
     Ok(json!({ "ok": true, "removed": removed }))
 }
@@ -1192,8 +1227,7 @@ pub fn memory_sync_chapter_snapshot(
     chapter_id: &str,
     fallback: &str,
 ) -> AppResult<Value> {
-    let summary =
-        project::sync_chapter_snapshot_from_notes(Path::new(root), chapter_id, fallback)?;
+    let summary = project::sync_chapter_snapshot_from_notes(Path::new(root), chapter_id, fallback)?;
     Ok(json!({ "ok": true, "summary": summary }))
 }
 
@@ -1224,7 +1258,10 @@ pub fn story_relations_get(root: &str) -> AppResult<Value> {
     Ok(json!({ "ok": true, "relations": crate::story::load_relations(Path::new(root))? }))
 }
 
-pub fn story_relations_save(root: &str, relations: crate::story::RelationsStore) -> AppResult<Value> {
+pub fn story_relations_save(
+    root: &str,
+    relations: crate::story::RelationsStore,
+) -> AppResult<Value> {
     crate::story::save_relations(Path::new(root), &relations)?;
     Ok(json!({ "ok": true, "relations": relations }))
 }
@@ -1278,6 +1315,16 @@ pub fn export_txt(root: &str, output: &str) -> AppResult<Value> {
     Ok(json!({ "ok": true, "output": output }))
 }
 
+pub fn export_markdown(root: &str, output: &str) -> AppResult<Value> {
+    export::export_markdown(Path::new(root), Path::new(output))?;
+    Ok(json!({ "ok": true, "output": output }))
+}
+
+pub fn export_docx(root: &str, output: &str) -> AppResult<Value> {
+    export::export_docx(Path::new(root), Path::new(output))?;
+    Ok(json!({ "ok": true, "output": output }))
+}
+
 pub fn export_epub(root: &str, output: &str) -> AppResult<Value> {
     export::export_epub(Path::new(root), Path::new(output))?;
     Ok(json!({ "ok": true, "output": output }))
@@ -1312,6 +1359,18 @@ pub async fn import_novel_txt(
 ) -> AppResult<Value> {
     let report =
         import::import_novel_txt(Path::new(file), title, translate_titles, translate_locale)
+            .await?;
+    Ok(serde_json::to_value(report)?)
+}
+
+pub async fn import_novel_epub(
+    file: &str,
+    title: &str,
+    translate_titles: bool,
+    translate_locale: &str,
+) -> AppResult<Value> {
+    let report =
+        import::import_novel_epub(Path::new(file), title, translate_titles, translate_locale)
             .await?;
     Ok(serde_json::to_value(report)?)
 }
@@ -1585,20 +1644,23 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
         }
         "project_create" => {
             let root = req_str(&req, "root")?;
-            let title = req.get("title").and_then(|v| v.as_str()).unwrap_or("未命名");
+            let title = req
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("未命名");
             project_create(root, title)
         }
         "project_create_in_novels" => {
-            let title = req.get("title").and_then(|v| v.as_str()).unwrap_or("未命名小说");
+            let title = req
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("未命名小说");
             project_create_in_novels(title)
         }
         "novels_dir_info" => novels_dir_info(),
         "novels_list_projects" => novels_list_projects(),
         "work_catalog_ensure" => {
-            let force = req
-                .get("force")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            let force = req.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
             work_catalog_ensure(force)
         }
         "novels_search" => {
@@ -1625,17 +1687,11 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             project_import_directory(root, max_depth)
         }
         "project_delete" => {
-            let purge = req
-                .get("purge")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            let purge = req.get("purge").and_then(|v| v.as_bool()).unwrap_or(false);
             project_delete(req_str(&req, "root")?, purge)
         }
         "project_forget_all_novels" => {
-            let purge = req
-                .get("purge")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            let purge = req.get("purge").and_then(|v| v.as_bool()).unwrap_or(false);
             project_forget_all_novels(purge)
         }
         "project_save_meta" => {
@@ -1647,9 +1703,7 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             )?;
             project_save_meta(root, project)
         }
-        "project_suggest_title" => {
-            project_suggest_title(req_str(&req, "root")?).await
-        }
+        "project_suggest_title" => project_suggest_title(req_str(&req, "root")?).await,
         "project_content_substance" => project_content_substance(req_str(&req, "root")?),
         "project_apply_title" => {
             let rename_folder = req
@@ -1663,9 +1717,7 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
                 rename_folder,
             )
         }
-        "chapter_read" => {
-            chapter_read(req_str(&req, "root")?, req_str(&req, "chapter_id")?)
-        }
+        "chapter_read" => chapter_read(req_str(&req, "root")?, req_str(&req, "chapter_id")?),
         "chapters_peek_batch" => {
             let root = req_str(&req, "root")?;
             let ids: Vec<String> = req
@@ -1693,6 +1745,29 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
                 content,
                 blocks,
             )
+        }
+        "chapters_search" => {
+            let limit = req
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize);
+            chapters_search(req_str(&req, "root")?, req_str(&req, "query")?, limit)
+        }
+        "chapter_history_list" => {
+            chapter_history_list(req_str(&req, "root")?, req_str(&req, "chapter_id")?)
+        }
+        "chapter_history_read" => chapter_history_read(
+            req_str(&req, "root")?,
+            req_str(&req, "chapter_id")?,
+            req_str(&req, "name")?,
+        ),
+        "chapter_history_restore" => chapter_history_restore(
+            req_str(&req, "root")?,
+            req_str(&req, "chapter_id")?,
+            req_str(&req, "name")?,
+        ),
+        "chapter_history_clear" => {
+            chapter_history_clear(req_str(&req, "root")?, req_str(&req, "chapter_id")?)
         }
         "chapter_create" => {
             let title = req_str(&req, "title")?;
@@ -1722,21 +1797,31 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
                     patch.focus_arc_ids = serde_json::from_value(req["focus_arc_ids"].clone()).ok();
                 }
                 if req.get("must_do").is_some() {
-                    patch.must_do = req.get("must_do").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    patch.must_do = req
+                        .get("must_do")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
                 }
                 if req.get("must_not").is_some() {
-                    patch.must_not = req.get("must_not").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    patch.must_not = req
+                        .get("must_not")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
                 }
                 if req.get("pov_lore_id").is_some() {
-                    patch.pov_lore_id =
-                        req.get("pov_lore_id").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    patch.pov_lore_id = req
+                        .get("pov_lore_id")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
                 }
                 if req.get("beats").is_some() {
                     patch.beats = serde_json::from_value(req["beats"].clone()).ok();
                 }
                 if req.get("reader_knows").is_some() {
-                    patch.reader_knows =
-                        req.get("reader_knows").and_then(|v| v.as_str()).map(|s| s.to_string());
+                    patch.reader_knows = req
+                        .get("reader_knows")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
                 }
                 if req.get("character_knows").is_some() {
                     patch.character_knows = req
@@ -1819,7 +1904,10 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             chat_session_save(mode, root, session)
         }
         "lore_list" => lore_list(req_str(&req, "root")?),
-        "lore_list_scoped" => lore_list_scoped(req_str(&req, "root")?),
+        "lore_list_scoped" => {
+            let lite = req.get("lite").and_then(|v| v.as_bool()).unwrap_or(false);
+            lore_list_scoped(req_str(&req, "root")?, lite)
+        }
         "character_roster_ensure" => character_roster_ensure(),
         "trope_library_ensure" => {
             let maintain = req.get("maintain").and_then(|v| v.as_bool());
@@ -1845,9 +1933,7 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             }
             trope_summary_status(roots)
         }
-        "project_ensure_characters_link" => {
-            project_ensure_characters_link(req_str(&req, "root")?)
-        }
+        "project_ensure_characters_link" => project_ensure_characters_link(req_str(&req, "root")?),
         "lore_upsert" => {
             let entry: LoreEntry = serde_json::from_value(
                 req.get("entry")
@@ -1875,6 +1961,8 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
         ),
         "lore_delete" => lore_delete(req_str(&req, "root")?, req_str(&req, "lore_id")?),
         "export_txt" => export_txt(req_str(&req, "root")?, req_str(&req, "output")?),
+        "export_markdown" => export_markdown(req_str(&req, "root")?, req_str(&req, "output")?),
+        "export_docx" => export_docx(req_str(&req, "root")?, req_str(&req, "output")?),
         "export_epub" => export_epub(req_str(&req, "root")?, req_str(&req, "output")?),
         "export_pdf" => export_pdf(req_str(&req, "root")?, req_str(&req, "output")?),
         "import_txt" => {
@@ -1897,16 +1985,28 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
                 .unwrap_or("");
             import_novel_txt(req_str(&req, "file")?, title, translate, locale).await
         }
+        "import_novel_epub" => {
+            let title = req.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let translate = req
+                .get("translate_titles")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let locale = req
+                .get("translate_locale")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            import_novel_epub(req_str(&req, "file")?, title, translate, locale).await
+        }
         "import_distill" => {
             let from = req.get("from").and_then(|v| v.as_u64()).unwrap_or(1);
             let to = req.get("to").and_then(|v| v.as_u64()).unwrap_or(20);
             let apply = req.get("apply").and_then(|v| v.as_str()).unwrap_or("none");
-            let resume = req
-                .get("resume")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            let resume = req.get("resume").and_then(|v| v.as_bool()).unwrap_or(false);
             let job_id = req.get("job_id").and_then(|v| v.as_str());
-            let instruction = req.get("instruction").and_then(|v| v.as_str()).unwrap_or("");
+            let instruction = req
+                .get("instruction")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             import_distill(
                 req_str(&req, "root")?,
                 from,
@@ -1961,14 +2061,11 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
         }
         "pick_file" => {
             let title = req.get("title").and_then(|v| v.as_str());
-            let extensions = req
-                .get("extensions")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                        .collect::<Vec<_>>()
-                });
+            let extensions = req.get("extensions").and_then(|v| v.as_array()).map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect::<Vec<_>>()
+            });
             pick_file(title, extensions)
         }
         "stats_get" => stats_get(req_str(&req, "root")?),
@@ -1979,13 +2076,11 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
                 .unwrap_or(2000);
             stats_set_goal(req_str(&req, "root")?, goal)
         }
-        "chapter_push_history" => {
-            chapter_push_history(
-                req_str(&req, "root")?,
-                req_str(&req, "chapter_id")?,
-                req_str(&req, "content")?,
-            )
-        }
+        "chapter_push_history" => chapter_push_history(
+            req_str(&req, "root")?,
+            req_str(&req, "chapter_id")?,
+            req_str(&req, "content")?,
+        ),
         "chapter_translate" => {
             let locale = req.get("locale").and_then(|v| v.as_str()).unwrap_or("");
             let selection = req.get("selection").and_then(|v| v.as_str()).unwrap_or("");
@@ -2002,6 +2097,34 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             let limit = req.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
             genlog::list_as_json(limit)
         }
+        "longform_run_chapter" => {
+            let force = req.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+            let repair = req.get("repair").and_then(|v| v.as_bool()).unwrap_or(true);
+            let dry_run = req
+                .get("dry_run")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let max_p0_retries = req
+                .get("max_p0_retries")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(2) as usize;
+            let out = longform_run_chapter(
+                req_str(&req, "root")?,
+                req_str(&req, "chapter_id")?,
+                force,
+                repair,
+                dry_run,
+                max_p0_retries,
+                None,
+            )
+            .await?;
+            Ok(serde_json::to_value(out)?)
+        }
+        "genlog_prune" => {
+            let keep = req.get("keep").and_then(|v| v.as_u64()).map(|v| v as usize);
+            let vacuum = req.get("vacuum").and_then(|v| v.as_bool());
+            genlog_prune(keep, vacuum)
+        }
         "project_gen_log_list" => {
             let root = req_str(&req, "root")?;
             let limit = req.get("limit").and_then(|v| v.as_u64()).unwrap_or(200) as usize;
@@ -2015,7 +2138,9 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             let s = settings::load_settings()?;
             crate::usage::backfill_costs_from_genlog(&s)
         }
-        "provider_balance" => crate::llm::balance::fetch_provider_balance(&settings::load_settings()?).await,
+        "provider_balance" => {
+            crate::llm::balance::fetch_provider_balance(&settings::load_settings()?).await
+        }
         "image_generate" => {
             let request: crate::image::ImageGenerateRequest = serde_json::from_value(
                 req.get("request")
@@ -2024,10 +2149,9 @@ pub async fn dispatch_rpc(req: Value) -> AppResult<Value> {
             )?;
             crate::image::generate(&settings::load_settings()?, request).await
         }
-        "image_read_data_url" => crate::image::read_data_url(
-            req_str(&req, "root")?,
-            req_str(&req, "rel")?,
-        ),
+        "image_read_data_url" => {
+            crate::image::read_data_url(req_str(&req, "root")?, req_str(&req, "rel")?)
+        }
         other => Err(AppError::t_fmt("errors.unknownCmd", &[("cmd", other)])),
     }
 }
@@ -2060,6 +2184,41 @@ pub async fn writing_run_stream_full(
     let client = LmStudioClient::from_settings(&s);
     let out = writing::run_writing(&client, &s, &req, Some(cancel), on_delta).await?;
     Ok(log_and_enrich_outcome(&req, out, source, &s))
+}
+
+/// 长篇单章流水线：GUI / CLI / 基准共用。
+#[allow(clippy::too_many_arguments)]
+pub async fn longform_run_chapter(
+    root: &str,
+    chapter_id: &str,
+    force: bool,
+    repair: bool,
+    dry_run: bool,
+    max_p0_retries: usize,
+    on_step: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+) -> AppResult<crate::longform::pipeline::ChapterRunOutcome> {
+    let settings = settings::load_settings()?;
+    let runner = crate::longform::pipeline::WritingTaskRunner::new(settings);
+    let opts = crate::longform::pipeline::ChapterRunOptions {
+        chapter_id: chapter_id.to_string(),
+        force,
+        repair,
+        dry_run,
+        max_p0_retries,
+        on_step,
+    };
+    crate::longform::pipeline::run_chapter(&runner, Path::new(root), &opts).await
+}
+
+/// 裁剪生成履历，可选压缩 activity.sqlite。
+pub fn genlog_prune(keep: Option<usize>, vacuum: Option<bool>) -> AppResult<Value> {
+    let outcome = genlog::prune(
+        keep.unwrap_or(genlog::DEFAULT_GENLOG_KEEP),
+        vacuum.unwrap_or(true),
+    )?;
+    let mut value = serde_json::to_value(outcome)?;
+    value["ok"] = json!(true);
+    Ok(value)
 }
 
 pub fn usage_summary(project_root: Option<&str>) -> AppResult<Value> {

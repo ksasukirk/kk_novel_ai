@@ -49,9 +49,12 @@ import {
 import { isMobileUx, watchMobileViewport } from "../utils/platform.js";
 import { t, tLocale, UI_LOCALES, normalizeLocale } from "../i18n/index.js";
 import TropePickPanel from "../components/TropePickPanel.vue";
+import ChapterHistoryDialog from "../components/ChapterHistoryDialog.vue";
+import ChapterSearchDialog from "../components/ChapterSearchDialog.vue";
 import {
   aiPanelLayoutButtonLabel,
   cycleAiPanelLayout,
+  EDITOR_TROPE_PICKER_KEY,
   readAiPanelLayout,
   readEditorReadingPrefs,
   readEditorTocVisible,
@@ -114,7 +117,40 @@ watch(readingLocale, persistReadingPrefs);
 watch(bilingualView, persistReadingPrefs);
 const tocVisible = ref(readEditorTocVisible());
 const tropesDrawerOpen = ref(false);
-const tropesVisible = ref(readEditorTropePickerVisible());
+const chapterHistoryOpen = ref(false);
+const chapterSearchOpen = ref(false);
+
+async function onSearchSelect(chapterId) {
+  chapterSearchOpen.value = false;
+  if (!chapterId) return;
+  try {
+    await project.loadChapter(chapterId);
+  } catch {
+    /* 跳转失败保留当前页 */
+  }
+}
+
+async function onHistoryRestored() {
+  chapterHistoryOpen.value = false;
+  try {
+    await project.loadChapter(appState.chapterId);
+  } catch {
+    /* 恢复失败时由弹窗自己提示 */
+  }
+}
+/** 默认收起情节卡栏，把宽度让给正文；用户手动切换后会记住 */
+const tropesVisible = ref(
+  (() => {
+    try {
+      if (localStorage.getItem(EDITOR_TROPE_PICKER_KEY) != null) {
+        return readEditorTropePickerVisible();
+      }
+    } catch {
+      /* ignore */
+    }
+    return false;
+  })()
+);
 const aiPanelLayout = ref(readAiPanelLayout());
 
 const isAiHidden = computed(() => aiPanelLayout.value === "hidden");
@@ -219,6 +255,16 @@ let preloadBodiesToken = 0;
 /** 写作页补水：避免切作品时旧 load 覆盖新书 */
 let hydrateEditorToken = 0;
 /** 连续阅读可见窗口半径（当前章 ±N） */
+function perfMark(label, ms) {
+  try {
+    window.__kkPerf = window.__kkPerf || [];
+    window.__kkPerf.push({ label, ms: Math.round(ms) });
+    if (window.__kkPerf.length > 80) window.__kkPerf.shift();
+  } catch {
+    /* ignore */
+  }
+}
+
 const EDITOR_WINDOW_RADIUS = 2;
 const PRELOAD_CONCURRENCY = 4;
 /** 可见窗口下标（含端） */
@@ -337,6 +383,7 @@ async function hydrateEditor() {
     syncCurrentToc();
     return;
   }
+  const h0 = performance.now();
   const token = ++hydrateEditorToken;
   const root = appState.projectRoot;
   const chapterId = appState.chapterId;
@@ -348,6 +395,7 @@ async function hydrateEditor() {
   if (needLoad) {
     try {
       await project.loadChapter(chapterId);
+      perfMark("hydrate.loadChapter", performance.now() - h0);
     } catch (e) {
       if (token !== hydrateEditorToken) return;
       error.value = String(e.message || e);
@@ -362,6 +410,7 @@ async function hydrateEditor() {
     return;
   }
   ensureBlocks();
+  perfMark("hydrate.ensureBlocks", performance.now() - h0);
   cacheCurrentChapterBody();
   syncCurrentToc();
   void preloadChapterBodies();
@@ -369,6 +418,7 @@ async function hydrateEditor() {
   lastHydratedRoot = root;
   lastHydratedChapterKey = chapters.value.map((c) => c.id).join("|");
   editorHydrateDirty = false;
+  perfMark("hydrate.total", performance.now() - h0);
 }
 
 function cacheCurrentChapterBody() {
@@ -768,6 +818,7 @@ function toggleExpand(chapterId, ev) {
 }
 
 function syncCurrentToc() {
+  const t0 = performance.now();
   const id = appState.chapterId;
   if (!id) return;
   if (appState.chapterBranchDoc) {
@@ -779,6 +830,7 @@ function syncCurrentToc() {
   }
   if (expanded[id] === undefined) expanded[id] = true;
   syncCurrentBodyEmpty();
+  perfMark("syncCurrentToc", performance.now() - t0);
 }
 
 function syncCurrentBodyEmpty() {
@@ -1760,6 +1812,7 @@ watch(
   () => appState.activeNav,
   (v) => {
     if (v === "editor") {
+      const t0 = performance.now();
       void refreshCharacterNameIndex().catch(() => {});
       void refreshTropeIndex().catch(() => {});
       if (needsEditorHydrate()) {
@@ -1767,6 +1820,7 @@ watch(
       } else {
         syncCurrentToc();
       }
+      perfMark("editor.navWatch.sync", performance.now() - t0);
       nextTick(() => syncActiveBlockFromScroll());
     }
   }
@@ -1774,13 +1828,21 @@ watch(
 
 onActivated(() => {
   if (appState.activeNav !== "editor") return;
-  void refreshCharacterNameIndex().catch(() => {});
-  void refreshTropeIndex().catch(() => {});
+  const t0 = performance.now();
+  const tc = performance.now();
+  Promise.resolve(refreshCharacterNameIndex())
+    .catch(() => {})
+    .finally(() => perfMark("editor.charIndex", performance.now() - tc));
+  const tt = performance.now();
+  Promise.resolve(refreshTropeIndex())
+    .catch(() => {})
+    .finally(() => perfMark("editor.tropeIndex", performance.now() - tt));
   if (needsEditorHydrate()) {
     void hydrateEditor();
   } else {
     syncCurrentToc();
   }
+  perfMark("editor.onActivated.sync", performance.now() - t0);
   nextTick(() => syncActiveBlockFromScroll());
 });
 
@@ -2226,6 +2288,24 @@ watch(
               : $t("editor.summaryChapter")
           }}
         </button>
+        <button
+          type="button"
+          class="app-btn"
+          :disabled="!appState.projectRoot"
+          :title="$t('search.hint')"
+          @click="chapterSearchOpen = true"
+        >
+          {{ $t("search.title") }}
+        </button>
+        <button
+          type="button"
+          class="app-btn"
+          :disabled="!appState.chapterId"
+          :title="$t('history.hint')"
+          @click="chapterHistoryOpen = true"
+        >
+          {{ $t("history.title") }}
+        </button>
         <label class="typo-ctrl muted">
           {{ $t("editor.font") }}
           <select v-model="fontFamily" class="typo-select">
@@ -2376,6 +2456,17 @@ watch(
       class="ai-panel-slot"
       layout="dock"
       @toggle-layout="onAiPanelToggleLayout"
+    />
+    <ChapterSearchDialog
+      :open="chapterSearchOpen"
+      @close="chapterSearchOpen = false"
+      @select="onSearchSelect"
+    />
+    <ChapterHistoryDialog
+      :open="chapterHistoryOpen"
+      :chapter-id="appState.chapterId"
+      @close="chapterHistoryOpen = false"
+      @restored="onHistoryRestored"
     />
   </div>
 </template>
@@ -2862,6 +2953,14 @@ watch(
   /* 不用 flex：否则子项撑满视口时 sticky 总结条容易失效 */
   display: block;
   overflow-anchor: none;
+}
+@media (max-width: 1500px) {
+  .chapter-tree {
+    width: 264px;
+  }
+  .trope-pick-slot {
+    width: 280px;
+  }
 }
 .continuous-chapter {
   padding: 8px 4px 28px;

@@ -20,12 +20,10 @@ use zip::ZipWriter;
 pub fn strip_kk_gen_markers(content: &str) -> String {
     static RE_OPEN: OnceLock<Regex> = OnceLock::new();
     static RE_CLOSE: OnceLock<Regex> = OnceLock::new();
-    let open = RE_OPEN.get_or_init(|| {
-        Regex::new(r"(?s)<!--\s*kk-gen\b[^>]*-->\s*").expect("kk-gen open re")
-    });
-    let close = RE_CLOSE.get_or_init(|| {
-        Regex::new(r"(?s)\s*<!--\s*/kk-gen\b[^>]*-->").expect("kk-gen close re")
-    });
+    let open = RE_OPEN
+        .get_or_init(|| Regex::new(r"(?s)<!--\s*kk-gen\b[^>]*-->\s*").expect("kk-gen open re"));
+    let close = RE_CLOSE
+        .get_or_init(|| Regex::new(r"(?s)\s*<!--\s*/kk-gen\b[^>]*-->").expect("kk-gen close re"));
     let s = open.replace_all(content, "");
     close.replace_all(&s, "").into_owned()
 }
@@ -196,7 +194,11 @@ fn chapter_export_segments(root: &Path, chapter_id: &str) -> AppResult<Vec<Expor
 }
 
 fn resolve_asset(root: &Path, rel: &str) -> Option<PathBuf> {
-    let rel = rel.replace('\\', "/").trim().trim_start_matches('/').to_string();
+    let rel = rel
+        .replace('\\', "/")
+        .trim()
+        .trim_start_matches('/')
+        .to_string();
     if rel.is_empty() || rel.contains("..") {
         return None;
     }
@@ -244,11 +246,158 @@ pub fn export_txt(root: &Path, output: &Path) -> AppResult<()> {
     Ok(())
 }
 
+pub fn export_markdown(root: &Path, output: &Path) -> AppResult<()> {
+    let opened = project::open_project(root)?;
+    let mut buf = format!("# {}\n\n", opened.project.title);
+    for ch in &opened.project.chapters {
+        buf.push_str(&format!("## {}\n\n", ch.title));
+        for seg in chapter_export_segments(root, &ch.id)? {
+            match seg {
+                ExportSeg::Para(body) => {
+                    for line in body.replace("\r\n", "\n").split('\n') {
+                        let line = line.trim_end();
+                        if line.is_empty() {
+                            continue;
+                        }
+                        buf.push_str(line);
+                        buf.push_str("\n\n");
+                    }
+                }
+                ExportSeg::Image { caption, .. } => {
+                    if caption.trim().is_empty() {
+                        buf.push_str("> [插图]\n\n");
+                    } else {
+                        buf.push_str(&format!("> [插图：{}]\n\n", caption.trim()));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(parent) = output.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(output, buf)?;
+    Ok(())
+}
+
+fn docx_para(text: &str, bold: bool, size_half_points: u32) -> String {
+    let mut runs = String::new();
+    for (i, line) in text.replace("\r\n", "\n").split('\n').enumerate() {
+        if i > 0 {
+            runs.push_str("<w:br/>");
+        }
+        let bold_xml = if bold { "<w:b/>" } else { "" };
+        runs.push_str(&format!(
+            "<w:r><w:rPr>{bold_xml}<w:sz w:val=\"{size_half_points}\"/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            xml_escape(line)
+        ));
+    }
+    if runs.is_empty() {
+        runs.push_str("<w:r><w:t xml:space=\"preserve\"></w:t></w:r>");
+    }
+    format!("<w:p>{runs}</w:p>")
+}
+
+pub fn export_docx(root: &Path, output: &Path) -> AppResult<()> {
+    let opened = project::open_project(root)?;
+    let mut body = String::new();
+    body.push_str(&docx_para(&opened.project.title, true, 40));
+    for ch in &opened.project.chapters {
+        body.push_str(&docx_para(&ch.title, true, 32));
+        for seg in chapter_export_segments(root, &ch.id)? {
+            match seg {
+                ExportSeg::Para(text) => body.push_str(&docx_para(&text, false, 24)),
+                ExportSeg::Image { caption, .. } => {
+                    let label = if caption.trim().is_empty() {
+                        "[插图]".to_string()
+                    } else {
+                        format!("[插图：{}]", caption.trim())
+                    };
+                    body.push_str(&docx_para(&label, false, 24));
+                }
+            }
+        }
+    }
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    {body}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>"#
+    );
+    let content_types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>"#;
+    let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>"#;
+
+    if let Some(parent) = output.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = fs::File::create(output)?;
+    let mut zip = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, data) in [
+        ("[Content_Types].xml", content_types),
+        ("_rels/.rels", rels),
+        ("word/document.xml", document.as_str()),
+    ] {
+        zip.start_file(name, opts)
+            .map_err(|e| AppError::msg(e.to_string()))?;
+        zip.write_all(data.as_bytes())
+            .map_err(|e| AppError::msg(e.to_string()))?;
+    }
+    zip.finish().map_err(|e| AppError::msg(e.to_string()))?;
+    Ok(())
+}
+
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn export_docx_writes_minimal_ooxml_package() {
+        let root =
+            std::env::temp_dir().join(format!("kk_docx_export_test_{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&root);
+        let opened = project::create_project(&root, "DOCX 测试").unwrap();
+        let cid = opened.project.chapters[0].id.clone();
+        project::write_chapter(&root, &cid, "# 第一章\n\n这是正文。").unwrap();
+
+        let out = root.join("book.docx");
+        export_docx(&root, &out).unwrap();
+
+        let file = fs::File::open(&out).unwrap();
+        let mut zip = zip::ZipArchive::new(file).unwrap();
+        assert!(zip.by_name("[Content_Types].xml").is_ok());
+        assert!(zip.by_name("_rels/.rels").is_ok());
+        let mut doc = String::new();
+        zip.by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut doc)
+            .unwrap();
+        assert!(doc.contains("DOCX 测试"));
+        assert!(doc.contains("这是正文"));
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 fn md_to_xhtml_body(title: &str, content: &str) -> String {
@@ -380,7 +529,8 @@ pub fn export_epub(root: &Path, output: &Path) -> AppResult<()> {
     let file = fs::File::create(output)
         .map_err(|e| AppError::t_fmt("errors.createEpubFailed", &[("e", &e.to_string())]))?;
     let mut zip = ZipWriter::new(file);
-    let opts_stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opts_stored =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let opts_deflate =
         SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
@@ -553,7 +703,11 @@ fn load_cjk_font() -> AppResult<Font> {
                 .join("Microsoft")
                 .join("Windows")
                 .join("Fonts");
-            for name in ["msyh.ttc", "NotoSansSC-Regular.otf", "SourceHanSansSC-Regular.otf"] {
+            for name in [
+                "msyh.ttc",
+                "NotoSansSC-Regular.otf",
+                "SourceHanSansSC-Regular.otf",
+            ] {
                 candidates.push(local.join(name));
             }
         }
@@ -692,7 +846,17 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
         let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
         if matches!(
             marker,
-            0xC0 | 0xC1 | 0xC2 | 0xC3 | 0xC5 | 0xC6 | 0xC7 | 0xC9 | 0xCA | 0xCB | 0xCD | 0xCE
+            0xC0 | 0xC1
+                | 0xC2
+                | 0xC3
+                | 0xC5
+                | 0xC6
+                | 0xC7
+                | 0xC9
+                | 0xCA
+                | 0xCB
+                | 0xCD
+                | 0xCE
                 | 0xCF
         ) {
             let h = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
@@ -730,8 +894,17 @@ fn try_krilla_image(bytes: &[u8]) -> Option<Image> {
 
 enum PdfRun {
     Gap(f32),
-    Text { text: String, size: f32, height: f32 },
-    Image { bytes: Vec<u8>, w: f32, h: f32, caption: String },
+    Text {
+        text: String,
+        size: f32,
+        height: f32,
+    },
+    Image {
+        bytes: Vec<u8>,
+        w: f32,
+        h: f32,
+        caption: String,
+    },
 }
 
 /// 导出 A4 PDF（嵌入系统中文字体子集）
@@ -927,6 +1100,7 @@ pub fn export_pdf(root: &Path, output: &Path) -> AppResult<()> {
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(output, pdf).map_err(|e| AppError::t_fmt("errors.writePdfFailed", &[("e", &e.to_string())]))?;
+    fs::write(output, pdf)
+        .map_err(|e| AppError::t_fmt("errors.writePdfFailed", &[("e", &e.to_string())]))?;
     Ok(())
 }

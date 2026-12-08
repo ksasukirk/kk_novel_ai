@@ -20,38 +20,198 @@ pub struct PromptInfo {
 
 /// 所有可编辑提示词。新增提示词时必须同时加到 `prompt_i18n` 的内置 match。
 pub const PROMPTS: &[PromptInfo] = &[
-    PromptInfo { name: "continue_chapter.md", group: "核心写作", label: "续写正文", description: "常规续写；未开启缓存友好时使用。" },
-    PromptInfo { name: "continue_chapter_cache.md", group: "核心写作", label: "续写正文（缓存友好）", description: "默认续写模板；稳定内容在前，易变内容在后。" },
-    PromptInfo { name: "same_slot_variant.md", group: "核心写作", label: "同位置重写", description: "按当前块指令从零重写同一段。" },
-    PromptInfo { name: "polish.md", group: "核心写作", label: "润色", description: "润色选中文本。" },
-    PromptInfo { name: "length_fill.md", group: "核心写作", label: "字数补写", description: "未到目标字数时在同一场景补写。" },
-    PromptInfo { name: "scene_complete.md", group: "核心写作", label: "收束补全", description: "半句或场景未收束时补完。" },
-    PromptInfo { name: "outline_expand.md", group: "大纲与结构", label: "章纲扩写", description: "把一个想法扩成章纲。" },
-    PromptInfo { name: "outline_to_chapters.md", group: "大纲与结构", label: "全书拆章", description: "把全书大纲拆成章节列表。" },
-    PromptInfo { name: "outline_to_beats.md", group: "大纲与结构", label: "章纲拆节拍", description: "把章纲拆成场景节拍。" },
-    PromptInfo { name: "outline_to_mindmap.md", group: "大纲与结构", label: "大纲思维导图", description: "把大纲整理成思维导图 JSON。" },
-    PromptInfo { name: "section_plan.md", group: "大纲与结构", label: "分节规划", description: "分析本章需要几节。" },
-    PromptInfo { name: "plan_volume.md", group: "长篇规划", label: "卷规划", description: "生成 50–150 章的卷纲、地图、反派阶梯、卷末高潮。" },
-    PromptInfo { name: "plan_arc.md", group: "长篇规划", label: "弧规划", description: "把卷纲拆成 10–30 章的弧，含小高潮与伏笔。" },
-    PromptInfo { name: "chapter_contract.md", group: "长篇规划", label: "章节合同", description: "生成单章结构化合同：必达、禁止、状态变化、钩子。" },
-    PromptInfo { name: "chapter_summary.md", group: "记忆与状态", label: "章摘要", description: "写后生成章摘要快照。" },
-    PromptInfo { name: "block_digest.md", group: "记忆与状态", label: "块摘要", description: "生成块级记忆，供下一轮续写。" },
-    PromptInfo { name: "story_sync.md", group: "记忆与状态", label: "总谱同步", description: "从正文抽取故事线/时间线/关系/Canon 补丁。" },
-    PromptInfo { name: "state_extract.md", group: "记忆与状态", label: "状态抽取", description: "从正文抽取实体状态变化，写入故事状态库。" },
-    PromptInfo { name: "quality_audit.md", group: "记忆与状态", label: "质量审计", description: "检查合同覆盖、连续性、节奏与注水。" },
-    PromptInfo { name: "repair_chapter.md", group: "记忆与状态", label: "P1 章节修复", description: "只修复审计列出的 P1 问题，尽量保留原文。" },
-    PromptInfo { name: "cast_extract.md", group: "角色与素材", label: "角色抽取", description: "从正文抽取新出场角色。" },
-    PromptInfo { name: "lore_extract.md", group: "角色与素材", label: "设定蒸馏", description: "从正文/导入文本蒸馏设定卡。" },
-    PromptInfo { name: "trope_extract.md", group: "角色与素材", label: "情节抽取", description: "从正文抽取情节/喜好卡。" },
-    PromptInfo { name: "trope_refine.md", group: "角色与素材", label: "情节卡优化", description: "优化单张情节/喜好卡。" },
-    PromptInfo { name: "rebuild_chapter_from_body.md", group: "角色与素材", label: "正文反推结构", description: "从已有正文反推章纲与结构。" },
-    PromptInfo { name: "suggest_book_title.md", group: "辅助", label: "生成书名", description: "根据大纲生成书名。" },
-    PromptInfo { name: "novel_search.md", group: "辅助", label: "作品搜索", description: "智能搜索作品库。" },
-    PromptInfo { name: "consistency_check.md", group: "辅助", label: "一致性检查", description: "检查设定与正文矛盾。" },
-    PromptInfo { name: "beats_to_storyboard.md", group: "辅助", label: "分镜表", description: "节拍转分镜 JSON。" },
-    PromptInfo { name: "content_to_image_prompt.md", group: "辅助", label: "绘图提示词", description: "正文/分镜转绘图提示词。" },
-    PromptInfo { name: "title_translate.md", group: "辅助", label: "标题翻译", description: "书名与章标题翻译。" },
-    PromptInfo { name: "body_translate.md", group: "辅助", label: "正文翻译", description: "按块翻译正文。" },
+    PromptInfo {
+        name: "continue_chapter.md",
+        group: "核心写作",
+        label: "续写正文",
+        description: "常规续写；未开启缓存友好时使用。",
+    },
+    PromptInfo {
+        name: "continue_chapter_cache.md",
+        group: "核心写作",
+        label: "续写正文（缓存友好）",
+        description: "默认续写模板；稳定内容在前，易变内容在后。",
+    },
+    PromptInfo {
+        name: "same_slot_variant.md",
+        group: "核心写作",
+        label: "同位置重写",
+        description: "按当前块指令从零重写同一段。",
+    },
+    PromptInfo {
+        name: "polish.md",
+        group: "核心写作",
+        label: "润色",
+        description: "润色选中文本。",
+    },
+    PromptInfo {
+        name: "length_fill.md",
+        group: "核心写作",
+        label: "字数补写",
+        description: "未到目标字数时在同一场景补写。",
+    },
+    PromptInfo {
+        name: "scene_complete.md",
+        group: "核心写作",
+        label: "收束补全",
+        description: "半句或场景未收束时补完。",
+    },
+    PromptInfo {
+        name: "outline_expand.md",
+        group: "大纲与结构",
+        label: "章纲扩写",
+        description: "把一个想法扩成章纲。",
+    },
+    PromptInfo {
+        name: "outline_to_chapters.md",
+        group: "大纲与结构",
+        label: "全书拆章",
+        description: "把全书大纲拆成章节列表。",
+    },
+    PromptInfo {
+        name: "outline_to_beats.md",
+        group: "大纲与结构",
+        label: "章纲拆节拍",
+        description: "把章纲拆成场景节拍。",
+    },
+    PromptInfo {
+        name: "outline_to_mindmap.md",
+        group: "大纲与结构",
+        label: "大纲思维导图",
+        description: "把大纲整理成思维导图 JSON。",
+    },
+    PromptInfo {
+        name: "section_plan.md",
+        group: "大纲与结构",
+        label: "分节规划",
+        description: "分析本章需要几节。",
+    },
+    PromptInfo {
+        name: "plan_volume.md",
+        group: "长篇规划",
+        label: "卷规划",
+        description: "生成 50–150 章的卷纲、地图、反派阶梯、卷末高潮。",
+    },
+    PromptInfo {
+        name: "plan_arc.md",
+        group: "长篇规划",
+        label: "弧规划",
+        description: "把卷纲拆成 10–30 章的弧，含小高潮与伏笔。",
+    },
+    PromptInfo {
+        name: "chapter_contract.md",
+        group: "长篇规划",
+        label: "章节合同",
+        description: "生成单章结构化合同：必达、禁止、状态变化、钩子。",
+    },
+    PromptInfo {
+        name: "chapter_summary.md",
+        group: "记忆与状态",
+        label: "章摘要",
+        description: "写后生成章摘要快照。",
+    },
+    PromptInfo {
+        name: "block_digest.md",
+        group: "记忆与状态",
+        label: "块摘要",
+        description: "生成块级记忆，供下一轮续写。",
+    },
+    PromptInfo {
+        name: "story_sync.md",
+        group: "记忆与状态",
+        label: "总谱同步",
+        description: "从正文抽取故事线/时间线/关系/Canon 补丁。",
+    },
+    PromptInfo {
+        name: "state_extract.md",
+        group: "记忆与状态",
+        label: "状态抽取",
+        description: "从正文抽取实体状态变化，写入故事状态库。",
+    },
+    PromptInfo {
+        name: "quality_audit.md",
+        group: "记忆与状态",
+        label: "质量审计",
+        description: "检查合同覆盖、连续性、节奏与注水。",
+    },
+    PromptInfo {
+        name: "repair_chapter.md",
+        group: "记忆与状态",
+        label: "P1 章节修复",
+        description: "只修复审计列出的 P1 问题，尽量保留原文。",
+    },
+    PromptInfo {
+        name: "cast_extract.md",
+        group: "角色与素材",
+        label: "角色抽取",
+        description: "从正文抽取新出场角色。",
+    },
+    PromptInfo {
+        name: "lore_extract.md",
+        group: "角色与素材",
+        label: "设定蒸馏",
+        description: "从正文/导入文本蒸馏设定卡。",
+    },
+    PromptInfo {
+        name: "trope_extract.md",
+        group: "角色与素材",
+        label: "情节抽取",
+        description: "从正文抽取情节/喜好卡。",
+    },
+    PromptInfo {
+        name: "trope_refine.md",
+        group: "角色与素材",
+        label: "情节卡优化",
+        description: "优化单张情节/喜好卡。",
+    },
+    PromptInfo {
+        name: "rebuild_chapter_from_body.md",
+        group: "角色与素材",
+        label: "正文反推结构",
+        description: "从已有正文反推章纲与结构。",
+    },
+    PromptInfo {
+        name: "suggest_book_title.md",
+        group: "辅助",
+        label: "生成书名",
+        description: "根据大纲生成书名。",
+    },
+    PromptInfo {
+        name: "novel_search.md",
+        group: "辅助",
+        label: "作品搜索",
+        description: "智能搜索作品库。",
+    },
+    PromptInfo {
+        name: "consistency_check.md",
+        group: "辅助",
+        label: "一致性检查",
+        description: "检查设定与正文矛盾。",
+    },
+    PromptInfo {
+        name: "beats_to_storyboard.md",
+        group: "辅助",
+        label: "分镜表",
+        description: "节拍转分镜 JSON。",
+    },
+    PromptInfo {
+        name: "content_to_image_prompt.md",
+        group: "辅助",
+        label: "绘图提示词",
+        description: "正文/分镜转绘图提示词。",
+    },
+    PromptInfo {
+        name: "title_translate.md",
+        group: "辅助",
+        label: "标题翻译",
+        description: "书名与章标题翻译。",
+    },
+    PromptInfo {
+        name: "body_translate.md",
+        group: "辅助",
+        label: "正文翻译",
+        description: "按块翻译正文。",
+    },
 ];
 
 #[derive(Serialize)]
@@ -148,7 +308,9 @@ pub fn get(name: &str, locale: &str) -> AppResult<PromptDetail> {
     let path = override_path(name, &loc)?;
     let default_text = prompt_i18n::builtin_prompt_in_locale(name, &loc).to_string();
     let override_text = read_override(&path);
-    let effective_text = override_text.clone().unwrap_or_else(|| default_text.clone());
+    let effective_text = override_text
+        .clone()
+        .unwrap_or_else(|| default_text.clone());
     Ok(PromptDetail {
         name: info.name.into(),
         group: info.group.into(),

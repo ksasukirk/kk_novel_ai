@@ -281,7 +281,11 @@ async function onImportNovelConfirm() {
   error.value = "";
   importingNovel.value = true;
   try {
-    const filePicked = await project.pickFile(t("project.importNovelPick"), ["txt", "md"]);
+    const filePicked = await project.pickFile(t("project.importNovelPick"), [
+      "txt",
+      "md",
+      "epub",
+    ]);
     const filePath = String((filePicked && filePicked.path) || "");
     if (!filePath) return;
     try {

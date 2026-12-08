@@ -7,8 +7,9 @@ import { computed, onActivated, onMounted, ref, watch } from "vue";
 import { appState, bumpCastRevision, isKbProject } from "../stores/appState.js";
 import * as project from "../services/projectClient.js";
 import CapsuleSwitch from "../components/CapsuleSwitch.vue";
-import { appConfirmDelete } from "../services/confirmDialog.js";
-import { useToastError } from "../services/toast.js";
+import { appConfirm, appConfirmDelete } from "../services/confirmDialog.js";
+import { generateLorePatch } from "../services/aiAssist.js";
+import { toastError, toastSuccess, toastWarning, useToastError } from "../services/toast.js";
 import { t } from "../i18n/index.js";
 import {
   emptyVisualSheet,
@@ -47,6 +48,37 @@ const isNovel = computed(() => {
   const p = appState.project;
   return !!(p && appState.projectRoot && !isKbProject(p));
 });
+
+// AI 设定助手
+const aiOpen = ref(false);
+const aiPrompt = ref("");
+const aiBusy = ref(false);
+const aiApplying = ref(false);
+const aiStatus = ref("");
+const aiCost = ref(0);
+const aiPreview = ref(null);
+const aiUndo = ref(null);
+const aiUndoBusy = ref(false);
+const aiEntryCount = computed(() => (aiPreview.value?.entries || []).length);
+const aiDeleteCount = computed(
+  () => (aiPreview.value?.delete_titles || []).filter((d) => d.selected).length
+);
+const aiSelectedCount = computed(
+  () => (aiPreview.value?.entries || []).filter((e) => e.selected).length
+);
+const aiScope = computed(() =>
+  globalOnly.value || tab.value === "global" ? "global" : "local"
+);
+const aiScopeLabel = computed(() =>
+  aiScope.value === "global" ? t("aiAssist.scopeGlobal") : t("aiAssist.scopeLocal")
+);
+watch(
+  () => [appState.projectRoot, aiScope.value],
+  () => {
+    aiUndo.value = null;
+    aiPreview.value = null;
+  }
+);
 
 /** 无写作工程时仍可维护全局设定 */
 const globalOnly = computed(() => !isNovel.value);
@@ -268,6 +300,174 @@ async function remove(item) {
   await refresh();
   bumpCastRevision();
 }
+
+function normalizeAiLore(json) {
+  const entries = (Array.isArray(json && json.entries) ? json.entries : [])
+    .map((x) => ({
+      kind: x && x.kind === "world" ? "world" : "character",
+      title: String((x && x.title) || "").trim(),
+      content: String((x && x.content) || "").trim(),
+      keywords: Array.isArray(x && x.keywords)
+        ? x.keywords.map((k) => String(k).trim()).filter(Boolean)
+        : [],
+      attrs: x && x.attrs && typeof x.attrs === "object" ? x.attrs : {},
+      selected: true,
+    }))
+    .filter((x) => x.title);
+  const deletes = (Array.isArray(json && json.delete_titles) ? json.delete_titles : [])
+    .map((s) => String(s || "").trim())
+    .filter(Boolean)
+    .map((title) => ({ title, selected: true }));
+  return { entries, delete_titles: deletes };
+}
+
+async function runAiLore() {
+  if (aiBusy.value) return;
+  aiStatus.value = "";
+  if (!String(aiPrompt.value || "").trim()) {
+    toastWarning(t("aiAssist.needPrompt"));
+    return;
+  }
+  aiBusy.value = true;
+  aiPreview.value = null;
+  aiCost.value = 0;
+  try {
+    const { json, cost } = await generateLorePatch(
+      aiPrompt.value,
+      visibleItems.value,
+      aiScopeLabel.value
+    );
+    aiCost.value = Number(cost || 0);
+    const next = normalizeAiLore(json);
+    if (!next.entries.length && !next.delete_titles.length) {
+      throw new Error(t("aiAssist.empty"));
+    }
+    aiPreview.value = next;
+    aiStatus.value = t("aiAssist.preview");
+  } catch (e) {
+    toastError(String(e.message || e));
+  } finally {
+    aiBusy.value = false;
+  }
+}
+
+function loreSnapshotEntry(it) {
+  return {
+    id: it.id || "",
+    kind: it.kind || "character",
+    title: it.title || "",
+    content: it.content || "",
+    keywords: Array.isArray(it.keywords) ? [...it.keywords] : [],
+    links: Array.isArray(it.links) ? it.links.map((x) => ({ ...x })) : [],
+    attrs: { ...(it.attrs || {}) },
+    unique: !!it.unique,
+    sources: Array.isArray(it.sources) ? it.sources.map((x) => ({ ...x })) : [],
+    updated_at: "",
+  };
+}
+
+async function undoAiLore() {
+  const snap = aiUndo.value;
+  if (!snap || aiUndoBusy.value) return;
+  const ok = await appConfirm(t("aiAssist.undoQ"), {
+    title: t("aiAssist.undo"),
+    confirmText: t("aiAssist.undo"),
+    cancelText: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok) return;
+  aiUndoBusy.value = true;
+  try {
+    for (const row of snap.entries) {
+      await project.upsertLoreAt(row.root || snap.root, row.entry);
+    }
+    for (const id of snap.createdIds) {
+      try {
+        await project.deleteLoreAt(snap.root, id);
+      } catch {
+        /* 已删除时忽略 */
+      }
+    }
+    aiUndo.value = null;
+    await refresh();
+    bumpCastRevision();
+    toastSuccess(t("aiAssist.undone"));
+  } catch (e) {
+    toastError(String(e.message || e));
+  } finally {
+    aiUndoBusy.value = false;
+  }
+}
+
+async function applyAiLore() {
+  const p = aiPreview.value;
+  if (!p || aiApplying.value) return;
+  aiApplying.value = true;
+  const snapshot = {
+    scope: aiScope.value,
+    root: "",
+    entries: items.value.map((it) => ({
+      root: it._root || "",
+      entry: loreSnapshotEntry(it),
+    })),
+    createdIds: [],
+  };
+  try {
+    const scope = aiScope.value;
+    let root = scope === "global" ? rosterPath.value : appState.projectRoot;
+    if (!root && scope === "global") {
+      await loadGlobalRoster();
+      root = rosterPath.value;
+    }
+    if (!root) throw new Error(t("lore.noSavePath"));
+    snapshot.root = root;
+    const entriesToApply = p.entries.filter((e) => e.selected);
+    const deletesToApply = p.delete_titles
+      .filter((d) => d.selected)
+      .map((d) => d.title);
+    if (!entriesToApply.length && !deletesToApply.length) {
+      throw new Error(t("aiAssist.selectNone"));
+    }
+    for (const e of entriesToApply) {
+      const existing =
+        items.value.find(
+          (it) => it.scope === scope && String(it.title || "").trim() === e.title
+        ) || items.value.find((it) => String(it.title || "").trim() === e.title);
+      const saved = await project.upsertLoreAt(root, {
+        id: (existing && existing.id) || "",
+        kind: e.kind,
+        title: e.title,
+        content: e.content,
+        keywords: e.keywords,
+        links: (existing && existing.links) || [],
+        attrs: { ...((existing && existing.attrs) || {}), ...e.attrs },
+        unique: e.kind === "character" ? (existing ? entryIsUnique(existing) : true) : false,
+        sources: (existing && existing.sources) || [],
+        updated_at: "",
+      });
+      if (!existing && saved && saved.item && saved.item.id) {
+        snapshot.createdIds.push(saved.item.id);
+      }
+    }
+    for (const title of deletesToApply) {
+      const hit = items.value.find(
+        (it) => it.scope === scope && String(it.title || "").trim() === title
+      );
+      if (hit) await project.deleteLoreAt(hit._root || root, hit.id);
+    }
+    aiUndo.value = snapshot;
+    aiPreview.value = null;
+    aiPrompt.value = "";
+    aiStatus.value = t("aiAssist.applied");
+    await refresh();
+    bumpCastRevision();
+    toastSuccess(t("aiAssist.applied"));
+  } catch (e) {
+    toastError(String(e.message || e));
+  } finally {
+    aiApplying.value = false;
+  }
+}
 </script>
 
 <template>
@@ -283,6 +483,84 @@ async function remove(item) {
       <code v-if="rosterPath">{{ rosterPath }}</code>
       <span v-else>{{ $t("common.loading") }}</span>
     </p>
+
+    <div class="ai-assist">
+      <button type="button" class="ai-assist-head" @click="aiOpen = !aiOpen">
+        <span aria-hidden="true">{{ aiOpen ? "▾" : "▸" }}</span>
+        <strong>{{ $t("aiAssist.loreTitle") }}</strong>
+        <span class="muted small">{{ $t("aiAssist.loreHint") }}</span>
+      </button>
+      <div v-if="aiOpen" class="ai-assist-body">
+        <textarea v-model="aiPrompt" rows="2" :placeholder="$t('aiAssist.lorePh')" />
+        <div class="ai-assist-actions">
+          <button
+            type="button"
+            class="app-btn app-btn-primary"
+            :disabled="aiBusy || !aiPrompt.trim()"
+            @click="runAiLore"
+          >
+            {{ aiBusy ? $t("aiAssist.generating") : $t("aiAssist.generate") }}
+          </button>
+          <span class="muted small">{{ aiScopeLabel }}</span>
+          <span v-if="aiStatus" class="muted small">{{ aiStatus }}</span>
+          <span v-if="aiCost > 0" class="muted small">¥{{ aiCost.toFixed(4) }}</span>
+        </div>
+        <div v-if="aiPreview" class="ai-assist-preview">
+          <p class="small"><strong>{{ $t("aiAssist.preview") }}</strong></p>
+          <ul class="ai-assist-list">
+            <li v-for="(e, i) in aiPreview.entries" :key="i">
+              <label class="ai-check">
+                <input v-model="e.selected" type="checkbox" />
+                <strong>{{ e.title }}</strong>
+                <span class="muted">
+                  · {{ e.kind === "world" ? $t("common.world") : $t("common.character") }}
+                </span>
+                <span v-if="e.content" class="muted"> — {{ e.content.slice(0, 80) }}</span>
+              </label>
+            </li>
+          </ul>
+          <ul v-if="aiPreview.delete_titles.length" class="ai-assist-list">
+            <li v-for="(d, i) in aiPreview.delete_titles" :key="'d' + i">
+              <label class="ai-check">
+                <input v-model="d.selected" type="checkbox" />
+                <span class="muted">{{ $t("aiAssist.delete") }}</span>
+                {{ d.title }}
+              </label>
+            </li>
+          </ul>
+          <p v-if="aiDeleteCount" class="muted small">
+            {{ $t("aiAssist.loreDeletes", { n: aiDeleteCount }) }}
+          </p>
+          <p class="muted small">
+            {{ $t("aiAssist.selectedCount", { n: aiSelectedCount }) }}
+          </p>
+          <div class="ai-assist-actions">
+            <button
+              type="button"
+              class="app-btn app-btn-primary"
+              :disabled="aiApplying"
+              @click="applyAiLore"
+            >
+              {{ $t("aiAssist.apply") }}
+            </button>
+            <button type="button" class="app-btn" @click="aiPreview = null">
+              {{ $t("aiAssist.discard") }}
+            </button>
+          </div>
+        </div>
+        <div v-if="aiUndo" class="ai-assist-actions">
+          <span class="muted small">{{ $t("aiAssist.undoHint") }}</span>
+          <button
+            type="button"
+            class="app-btn"
+            :disabled="aiUndoBusy"
+            @click="undoAiLore"
+          >
+            {{ aiUndoBusy ? $t("aiAssist.undoBusy") : $t("aiAssist.undo") }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <div class="tabs">
       <template v-if="isNovel">
@@ -420,6 +698,61 @@ async function remove(item) {
 </template>
 
 <style scoped>
+.ai-assist {
+  border: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin: 10px 0 12px;
+  background: var(--surface, rgba(127, 127, 127, 0.05));
+}
+.ai-assist-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.ai-assist-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ai-assist-body textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ai-assist-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-assist-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ai-check {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
+.ai-assist-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 180px;
+  overflow: auto;
+}
 .panel {
   min-height: calc(100% - 8px);
 }

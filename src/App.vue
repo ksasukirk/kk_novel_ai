@@ -1,12 +1,20 @@
 <script setup>
 // 代码路径: kk_novel_ai/src/App.vue
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { appState } from "./stores/appState.js";
 import { loadSettings, refreshHealth } from "./services/llmClient.js";
 import { applyUiLocale, msgMatchesKey } from "./i18n/index.js";
 import { scheduleStartupUpdateCheck } from "./services/updateFlow.js";
 import { startGuiBridge, resolveExternalConflict } from "./services/guiBridge.js";
+import { startAutomationBridge } from "./services/automationBridge.js";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
 import UpdateDialog from "./components/UpdateDialog.vue";
 import IllustrationPromptDialog from "./components/IllustrationPromptDialog.vue";
@@ -16,20 +24,31 @@ import PageHeader from "./components/shell/PageHeader.vue";
 import PageBackground from "./components/shell/PageBackground.vue";
 import { tropeScanState } from "./services/tropeScan.js";
 import ProjectHome from "./views/ProjectHome.vue";
-import KnowledgeHome from "./views/KnowledgeHome.vue";
-import EditorView from "./views/EditorView.vue";
-import OutlineView from "./views/OutlineView.vue";
-import LongformView from "./views/LongformView.vue";
-import LoreView from "./views/LoreView.vue";
-import CharacterRosterView from "./views/CharacterRosterView.vue";
-import TropeLibraryView from "./views/TropeLibraryView.vue";
-import SettingsView from "./views/SettingsView.vue";
-import PromptsView from "./views/PromptsView.vue";
-import GenLogView from "./views/GenLogView.vue";
-import UsageAnalyticsView from "./views/UsageAnalyticsView.vue";
-import StoryView from "./views/StoryView.vue";
-import ChatView from "./views/ChatView.vue";
+// 低频/重页面按需加载，降低首包体积；ProjectHome 是首页保持同步。
+const KnowledgeHome = defineAsyncComponent(() => import("./views/KnowledgeHome.vue"));
+const EditorView = defineAsyncComponent(() => import("./views/EditorView.vue"));
+const OutlineView = defineAsyncComponent(() => import("./views/OutlineView.vue"));
+const LongformView = defineAsyncComponent(() => import("./views/LongformView.vue"));
+const PlanningView = defineAsyncComponent(() => import("./views/PlanningView.vue"));
+const LoreHubView = defineAsyncComponent(() => import("./views/LoreHubView.vue"));
+const MoreView = defineAsyncComponent(() => import("./views/MoreView.vue"));
+const LoreView = defineAsyncComponent(() => import("./views/LoreView.vue"));
+const CharacterRosterView = defineAsyncComponent(
+  () => import("./views/CharacterRosterView.vue")
+);
+const TropeLibraryView = defineAsyncComponent(
+  () => import("./views/TropeLibraryView.vue")
+);
+const SettingsView = defineAsyncComponent(() => import("./views/SettingsView.vue"));
+const PromptsView = defineAsyncComponent(() => import("./views/PromptsView.vue"));
+const GenLogView = defineAsyncComponent(() => import("./views/GenLogView.vue"));
+const UsageAnalyticsView = defineAsyncComponent(
+  () => import("./views/UsageAnalyticsView.vue")
+);
+const StoryView = defineAsyncComponent(() => import("./views/StoryView.vue"));
+const ChatView = defineAsyncComponent(() => import("./views/ChatView.vue"));
 import MigrationGate from "./views/MigrationGate.vue";
+import ChapterFlowBar from "./components/ChapterFlowBar.vue";
 import { ensureStorageReady } from "./services/storageMigrate.js";
 import { isKbProject, restoreWritingSnapshot } from "./stores/appState.js";
 import { isMobileUx, isTauriMobile, watchMobileViewport } from "./utils/platform.js";
@@ -40,8 +59,14 @@ import {
 } from "./services/novelDropImport.js";
 import {
   cycleSidebarMode,
+  readLoreTab,
+  readPlanTab,
   readSidebarMode,
+  readUiMode,
+  saveLoreTab,
+  savePlanTab,
   saveSidebarMode,
+  saveUiMode,
   sidebarToggleTitle,
 } from "./utils/layoutPrefs.js";
 
@@ -55,8 +80,8 @@ const tauriMobile = ref(isTauriMobile());
 const sidebarMode = ref(readSidebarMode());
 const sidebarDrawerOpen = ref(false);
 
-/** 全局侧栏固定，不因知识库切换而替换 */
-const sidebarTabIds = [
+/** 完整模式下的全部页面 */
+const FULL_TAB_IDS = [
   "project",
   "knowledge",
   "characters",
@@ -69,24 +94,88 @@ const sidebarTabIds = [
   "lore",
   "analytics",
   "log",
-  "settings",
   "prompts",
 ];
-const bottomPrimaryIds = ["project", "editor", "chat", "outline", "story"];
+/** 长篇模式：作品 / 规划 / 写作 / 设定 / 更多 */
+const LONGFORM_TAB_IDS = ["project", "plan", "editor", "loreHub", "more"];
+const UTILITY_TAB_IDS = new Set(["knowledge", "chat", "analytics", "log", "settings", "prompts"]);
+const SETTING_TAB_IDS = new Set(["characters", "lore", "story", "tropes"]);
+
+appState.uiMode = readUiMode();
+appState.planTab = readPlanTab();
+appState.loreTab = readLoreTab();
+watch(
+  () => appState.uiMode,
+  (v) => saveUiMode(v)
+);
+watch(
+  () => appState.planTab,
+  (v) => savePlanTab(v)
+);
+watch(
+  () => appState.loreTab,
+  (v) => saveLoreTab(v)
+);
+
+// 切换界面模式时，把当前页落到目标模式可见的入口，避免停在侧栏没有的页面。
+watch(
+  () => appState.uiMode,
+  (mode) => {
+    const nav = appState.activeNav;
+    if (mode === "longform") {
+      if (SETTING_TAB_IDS.has(nav)) {
+        appState.loreTab = nav;
+        appState.activeNav = "loreHub";
+      } else if (nav === "outline" || nav === "longform") {
+        appState.planTab = nav === "longform" ? "engine" : "outline";
+        appState.activeNav = "plan";
+      }
+    } else {
+      if (nav === "plan") {
+        appState.activeNav = appState.planTab === "engine" ? "longform" : "outline";
+      } else if (nav === "loreHub") {
+        appState.activeNav = appState.loreTab || "characters";
+      } else if (nav === "more") {
+        appState.activeNav = "settings";
+      }
+    }
+  }
+);
+
+const sidebarTabIds = computed(() =>
+  appState.uiMode === "full" ? FULL_TAB_IDS : LONGFORM_TAB_IDS
+);
+const bottomPrimaryIds = computed(() =>
+  appState.uiMode === "full"
+    ? ["project", "editor", "chat", "outline", "story"]
+    : ["project", "editor", "plan", "loreHub"]
+);
 
 const sidebarTabs = computed(() => {
   void locale.value;
-  return sidebarTabIds.map((id) => ({ id, label: t(`nav.${id}`) }));
+  return sidebarTabIds.value.map((id) => ({ id, label: t(`nav.${id}`) }));
 });
 const bottomPrimary = computed(() => {
   void locale.value;
-  return bottomPrimaryIds.map((id) => ({ id, label: t(`nav.${id}`) }));
+  return bottomPrimaryIds.value.map((id) => ({ id, label: t(`nav.${id}`) }));
 });
 
-const moreTabIds = new Set(["knowledge", "characters", "tropes", "lore", "analytics", "log", "settings", "prompts", "longform"]);
+/** 侧栏高亮：子页面（大纲/长篇/角色/…）归到所属的一级入口 */
+const sidebarActiveId = computed(() => {
+  const id = appState.activeNav;
+  if (appState.uiMode === "full") return id;
+  if (id === "plan" || id === "outline" || id === "longform") return "plan";
+  if (id === "loreHub" || SETTING_TAB_IDS.has(id)) return "loreHub";
+  if (id === "settings") return "settings";
+  if (id === "more" || UTILITY_TAB_IDS.has(id)) return "more";
+  return id;
+});
 
 const navViews = {
   project: ProjectHome,
+  plan: PlanningView,
+  loreHub: LoreHubView,
+  more: MoreView,
   knowledge: KnowledgeHome,
   story: StoryView,
   outline: OutlineView,
@@ -103,6 +192,8 @@ const navViews = {
 };
 
 const navComponent = computed(() => navViews[appState.activeNav] || ProjectHome);
+
+const ALL_TAB_IDS = [...FULL_TAB_IDS, "plan", "loreHub", "more", "settings"];
 
 const titleSuffix = computed(() => {
   void locale.value;
@@ -121,11 +212,10 @@ const titleSuffix = computed(() => {
 
 const pageTitle = computed(() => {
   void locale.value;
-  const tab = sidebarTabs.value.find((x) => x.id === appState.activeNav);
-  return tab ? tab.label : t("nav.project");
+  return ALL_TAB_IDS.includes(appState.activeNav) ? t(`nav.${appState.activeNav}`) : t("nav.project");
 });
 
-const moreActive = computed(() => moreTabIds.has(appState.activeNav));
+const moreActive = computed(() => sidebarActiveId.value === "more");
 
 const effectiveSidebarMode = computed(() => {
   if (mobileUx.value) return sidebarDrawerOpen.value ? "expanded" : "closed";
@@ -135,15 +225,24 @@ const effectiveSidebarMode = computed(() => {
 const sidebarMenuTitle = computed(() => sidebarToggleTitle(effectiveSidebarMode.value));
 
 function setActiveNav(tab) {
-  // 角色定义 / 设定：全局仓，不强制先开写作工程
-  if (tab.id === "lore" || tab.id === "characters" || tab.id === "tropes" || tab.id === "chat" || tab.id === "prompts") {
+  // 设定中心 / 更多 / 角色定义 / 设定：全局入口，不强制先开写作工程
+  if (
+    tab.id === "loreHub" ||
+    tab.id === "more" ||
+    tab.id === "settings" ||
+    tab.id === "lore" ||
+    tab.id === "characters" ||
+    tab.id === "tropes" ||
+    tab.id === "chat" ||
+    tab.id === "prompts"
+  ) {
     appState.activeNav = tab.id;
     if (mobileUx.value) sidebarDrawerOpen.value = false;
     return;
   }
   // 离开知识库、进入写作相关页时，恢复写作作品；没有写作快照则留在知识库页
   if (tab.id !== "knowledge" && isKbProject(appState.project)) {
-    if (["project", "editor", "outline", "story", "longform"].includes(tab.id)) {
+    if (["project", "editor", "outline", "story", "longform", "plan"].includes(tab.id)) {
       const ok = restoreWritingSnapshot();
       if (!ok && tab.id !== "project") {
         appState.statusMessage = t("app.kbNeedWriting");
@@ -293,6 +392,11 @@ onMounted(async () => {
     /* 非 Tauri 预览时可忽略 */
   }
   try {
+    await startAutomationBridge();
+  } catch {
+    /* 非 Tauri 预览时可忽略 */
+  }
+  try {
     await ensureStorageReady();
     await finishBootstrapAfterStorage();
   } catch {
@@ -356,7 +460,7 @@ onUnmounted(() => {
       <AppSidebar
         :mode="effectiveSidebarMode"
         :tabs="sidebarTabs"
-        :active-id="appState.activeNav"
+        :active-id="sidebarActiveId"
         :theme="theme"
         :theme-label="themeLabel"
         :overlay="mobileUx"
@@ -390,9 +494,13 @@ onUnmounted(() => {
               appState.activeNav === 'story' ||
               appState.activeNav === 'outline' ||
               appState.activeNav === 'knowledge' ||
-              appState.activeNav === 'chat',
+              appState.activeNav === 'chat' ||
+              appState.activeNav === 'plan' ||
+              appState.activeNav === 'loreHub' ||
+              appState.activeNav === 'more',
           }"
         >
+          <ChapterFlowBar v-if="appState.activeNav === 'editor'" />
           <KeepAlive :max="20">
             <component :is="navComponent" :key="appState.activeNav" />
           </KeepAlive>

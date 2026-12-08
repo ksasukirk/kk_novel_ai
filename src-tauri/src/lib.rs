@@ -6,24 +6,25 @@
 pub mod cli;
 
 mod api;
+mod automation;
 mod chat;
 mod commands;
 mod error;
 mod export;
-mod i18n;
 mod genlog;
-mod import;
 mod gui_writing;
+mod i18n;
 mod image;
+mod import;
 mod ipc;
 mod kb;
 mod llm;
 mod longform;
 mod paths;
-mod prompt_i18n;
-mod prompt_store;
 mod project;
 mod project_genlog;
+mod prompt_i18n;
+mod prompt_store;
 mod rag;
 mod settings;
 mod storage;
@@ -32,13 +33,12 @@ mod update;
 mod usage;
 mod writing;
 
+pub use api::{dispatch_rpc, writing_run_stream, writing_run_stream_full};
+pub use error::{AppError, AppResult};
 use ipc::PrepareRegistry;
 use llm::stream::CancelRegistry;
 use std::sync::Arc;
 use tauri::RunEvent;
-
-pub use api::{dispatch_rpc, writing_run_stream, writing_run_stream_full};
-pub use error::{AppError, AppResult};
 pub use writing::WritingRequest;
 
 /// 启动 GUI（无 CLI 参数时由 main 调用）
@@ -46,20 +46,46 @@ pub use writing::WritingRequest;
 pub fn run() {
     let cancel_reg = Arc::new(CancelRegistry::new());
     let prepare_reg = Arc::new(PrepareRegistry::new());
+    let automation_reg = Arc::new(automation::AutomationRegistry::new());
     let cancel_for_setup = cancel_reg.clone();
     let prepare_for_setup = prepare_reg.clone();
+    let automation_for_setup = automation_reg.clone();
 
     tauri::Builder::default()
         .manage(cancel_reg)
         .manage(prepare_reg)
+        .manage(automation_reg)
         .setup(move |app| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
-                ipc::start_ipc_server(app.handle().clone(), cancel_for_setup, prepare_for_setup);
+                ipc::start_ipc_server(
+                    app.handle().clone(),
+                    cancel_for_setup,
+                    prepare_for_setup,
+                    automation_for_setup,
+                );
+                // 启动后延迟裁剪生成履历，避免 activity.sqlite 无限增长。
+                // 不自动 VACUUM：压缩会拿写锁，交给日志页的手动清理。
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+                    let _ = tauri::async_runtime::spawn_blocking(|| {
+                        // 迁移进行中不动数据，等下次启动再裁剪。
+                        if crate::storage::migration_in_progress() {
+                            return;
+                        }
+                        let _ = crate::genlog::prune(crate::genlog::DEFAULT_GENLOG_KEEP, false);
+                    })
+                    .await;
+                });
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             {
-                let _ = (app, cancel_for_setup, prepare_for_setup);
+                let _ = (
+                    app,
+                    cancel_for_setup,
+                    prepare_for_setup,
+                    automation_for_setup,
+                );
             }
             Ok(())
         })
@@ -112,6 +138,8 @@ pub fn run() {
             commands::chat_session_save,
             commands::writing_run,
             commands::ipc_prepare_ack,
+            commands::longform_run_chapter,
+            commands::automation_reply,
             commands::project_create,
             commands::project_create_in_novels,
             commands::novels_dir_info,
@@ -133,6 +161,11 @@ pub fn run() {
             commands::chapter_io_debug_stats,
             commands::chapter_io_debug_reset,
             commands::chapter_write,
+            commands::chapters_search,
+            commands::chapter_history_list,
+            commands::chapter_history_read,
+            commands::chapter_history_restore,
+            commands::chapter_history_clear,
             commands::chapter_create,
             commands::chapter_delete,
             commands::chapter_update_meta,
@@ -168,10 +201,13 @@ pub fn run() {
             commands::story_storyboard_get,
             commands::story_storyboard_save,
             commands::export_txt,
+            commands::export_markdown,
+            commands::export_docx,
             commands::export_epub,
             commands::export_pdf,
             commands::import_txt,
             commands::import_novel_txt,
+            commands::import_novel_epub,
             commands::import_distill,
             commands::tropes_scan,
             commands::rebuild_structure_from_prose,
@@ -191,6 +227,7 @@ pub fn run() {
             commands::pick_directory,
             commands::pick_import_directory,
             commands::gen_log_list,
+            commands::genlog_prune,
             commands::project_gen_log_list,
             commands::usage_summary,
             commands::usage_backfill_costs,

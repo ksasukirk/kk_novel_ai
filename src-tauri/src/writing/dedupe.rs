@@ -3,9 +3,7 @@
 
 /// 规范化段落，便于判重。
 fn norm_para(s: &str) -> String {
-    s.chars()
-        .filter(|c| !c.is_whitespace())
-        .collect::<String>()
+    s.chars().filter(|c| !c.is_whitespace()).collect::<String>()
 }
 
 fn paras(text: &str) -> Vec<String> {
@@ -44,9 +42,7 @@ fn is_short_stub(n: &str) -> bool {
 
 /// 是否含有实质段落（非「张嘴。」这类短台词碎屑）
 pub fn has_substantial_content(text: &str) -> bool {
-    paras(text)
-        .iter()
-        .any(|p| !is_short_stub(&norm_para(p)))
+    paras(text).iter().any(|p| !is_short_stub(&norm_para(p)))
 }
 
 /// 女角色解剖漂移标记（命中则从该段起整段丢弃后续）
@@ -136,7 +132,9 @@ pub fn sanitize_generation(generated: &str, existing: Option<&str>) -> (String, 
 
         // 短台词：与既有/已保留完全相同则丢弃，避免「张嘴。」之类漏网
         if is_short_stub(&n) {
-            if existing_norm.iter().any(|e| e == &n || (n.chars().count() >= 2 && e.contains(&n)))
+            if existing_norm
+                .iter()
+                .any(|e| e == &n || (n.chars().count() >= 2 && e.contains(&n)))
                 || kept_norm.iter().any(|e| e == &n)
             {
                 truncated = true;
@@ -199,7 +197,8 @@ mod tests {
         let g = "第一段内容足够长用来测试啊啊啊。\n\n第二段也不短用来区分一下。\n\n第一段内容足够长用来测试啊啊啊。\n\n第二段也不短用来区分一下。";
         let (out, truncated) = sanitize_generation(g, None);
         assert!(truncated);
-        assert!(!out.contains("第一段内容足够长用来测试啊啊啊。\n\n第二段也不短用来区分一下。\n\n第一段"));
+        assert!(!out
+            .contains("第一段内容足够长用来测试啊啊啊。\n\n第二段也不短用来区分一下。\n\n第一段"));
         assert!(out.starts_with("第一段"));
     }
 

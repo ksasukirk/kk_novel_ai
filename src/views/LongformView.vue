@@ -33,6 +33,7 @@ import {
 import { writeChapterFromContract } from "../services/longformChapter.js";
 import {
   longformQueueState,
+  longformQueueRestore,
   startLongformQueue,
   pauseLongformQueue,
   resumeLongformQueue,
@@ -356,6 +357,18 @@ async function onStartQueue() {
   if (longformQueueState.running) return;
   try {
     await startLongformQueue({ limit: Number(queueLimit.value) || 1 });
+    await load();
+  } catch (e) {
+    toastError(String(e.message || e));
+  }
+}
+
+async function onRestoreQueue() {
+  if (longformQueueState.running) return;
+  const ids = [...(longformQueueRestore.chapterIds || [])];
+  if (!ids.length) return;
+  try {
+    await startLongformQueue({ chapterIds: ids, continueOnError: true });
     await load();
   } catch (e) {
     toastError(String(e.message || e));
@@ -792,6 +805,7 @@ watch(
           <div><span>{{ $t("longform.metricKnowledge") }}</span><strong>{{ formatNum(metrics.knowledge) }}</strong></div>
           <div><span>{{ $t("longform.metricDialogue") }}</span><strong>{{ Math.round((metrics.avg_dialogue_ratio || 0) * 100) }}%</strong></div>
           <div><span>{{ $t("longform.metricAction") }}</span><strong>{{ Math.round((metrics.avg_action_ratio || 0) * 100) }}%</strong></div>
+          <div><span>{{ $t("longform.metricCost") }}</span><strong>¥{{ Number(metrics.cost_cny || 0).toFixed(2) }}</strong></div>
         </div>
 
         <div class="probe-box">
@@ -866,6 +880,15 @@ watch(
               :disabled="longformQueueState.running"
             />
           </label>
+          <button
+            v-if="longformQueueRestore.available && !longformQueueState.running"
+            type="button"
+            class="app-btn app-btn-info"
+            :title="$t('longform.queueRestoreHint')"
+            @click="onRestoreQueue"
+          >
+            {{ $t("longform.queueRestore", { n: longformQueueRestore.chapterIds.length }) }}
+          </button>
           <button
             type="button"
             class="app-btn app-btn-primary"

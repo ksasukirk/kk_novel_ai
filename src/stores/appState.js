@@ -7,6 +7,12 @@ import { t } from "../i18n/index.js";
 
 export const appState = reactive({
   activeNav: "project",
+  /** 界面模式：longform=作品/规划/写作/设定/更多；full=全部页面 */
+  uiMode: "longform",
+  /** 规划页当前 tab：outline | engine */
+  planTab: "outline",
+  /** 设定页当前 tab：characters | lore | story | tropes */
+  loreTab: "characters",
   /** 知识库页内子页：home | entities | story | corpus */
   kbSubNav: "home",
   settings: null,

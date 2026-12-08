@@ -5,9 +5,20 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { appState } from "../stores/appState.js";
-import { loadGenLogs, loadUsageSummary, exportTxt, exportPdf, exportEpub, pickDirectory } from "../services/projectClient.js";
+import {
+  loadGenLogs,
+  loadUsageSummary,
+  exportTxt,
+  exportMarkdown,
+  exportDocx,
+  exportPdf,
+  exportEpub,
+  pickDirectory,
+  pruneGenLog,
+} from "../services/projectClient.js";
 import CapsuleSwitch from "../components/CapsuleSwitch.vue";
-import { useToastError } from "../services/toast.js";
+import { useToastError, toastSuccess } from "../services/toast.js";
+import { appConfirm } from "../services/confirmDialog.js";
 import { formatCost, formatMessages, formatTokens } from "../utils/usageFormat.js";
 import { t } from "../i18n/index.js";
 
@@ -19,6 +30,38 @@ const showHistory = ref(false);
 /** 默认只看当前作品；需要排查时可手动查看全部作品 */
 const showAllProjects = ref(false);
 const historyLoaded = ref(false);
+/** 清理时保留的最近条数（与后端默认一致） */
+const PRUNE_KEEP = 3000;
+const pruning = ref(false);
+
+async function onPruneHistory() {
+  const ok = await appConfirm(t("log.pruneConfirm", { n: PRUNE_KEEP }), {
+    title: t("log.pruneTitle"),
+    confirmText: t("log.prune"),
+    cancelText: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok) return;
+  pruning.value = true;
+  error.value = "";
+  try {
+    const r = await pruneGenLog(PRUNE_KEEP, true);
+    const saved = Math.max(0, Number(r.size_before || 0) - Number(r.size_after || 0));
+    toastSuccess(
+      t("log.pruneDone", {
+        deleted: Number(r.deleted || 0),
+        kept: Number(r.kept || 0),
+        mb: (saved / 1048576).toFixed(1),
+      })
+    );
+    if (historyLoaded.value) await refreshHistory();
+    await refreshUsage();
+  } catch (e) {
+    error.value = String(e.message || e);
+  } finally {
+    pruning.value = false;
+  }
+}
 
 const visibleLogs = computed(() => {
   const logs = Array.isArray(appState.genLogs) ? appState.genLogs : [];
@@ -133,6 +176,14 @@ async function onExport() {
   await exportToDir("txt", exportTxt, "TXT");
 }
 
+async function onExportMarkdown() {
+  await exportToDir("md", exportMarkdown, "Markdown");
+}
+
+async function onExportDocx() {
+  await exportToDir("docx", exportDocx, "DOCX");
+}
+
 async function onExportPdf() {
   await exportToDir("pdf", exportPdf, "PDF");
 }
@@ -149,6 +200,12 @@ async function onExportEpub() {
     <div class="actions">
       <button type="button" class="app-btn app-btn-primary" :disabled="exporting" @click="onExport">
         {{ $t("project.exportTxt") }}
+      </button>
+      <button type="button" class="app-btn" :disabled="exporting" @click="onExportMarkdown">
+        {{ $t("project.exportMarkdown") }}
+      </button>
+      <button type="button" class="app-btn" :disabled="exporting" @click="onExportDocx">
+        {{ $t("project.exportDocx") }}
       </button>
       <button type="button" class="app-btn" :disabled="exporting" @click="onExportPdf">
         {{ $t("project.exportPdf") }}
@@ -172,6 +229,15 @@ async function onExportEpub() {
         />
         <button type="button" class="app-btn app-btn-info" @click="refreshHistory">
           {{ $t("log.refreshHistory") }}
+        </button>
+        <button
+          type="button"
+          class="app-btn app-btn-warning"
+          :disabled="pruning"
+          :title="$t('log.pruneHint', { n: PRUNE_KEEP })"
+          @click="onPruneHistory"
+        >
+          {{ pruning ? $t("log.pruning") : $t("log.prune") }}
         </button>
       </template>
     </div>

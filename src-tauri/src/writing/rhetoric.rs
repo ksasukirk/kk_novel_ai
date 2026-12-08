@@ -9,10 +9,8 @@ fn re_not_but() -> &'static Regex {
     RE.get_or_init(|| {
         // 不是X，是Y / 不是X，而是Y / 并非X，而是Y
         // 不匹配「是不是」问句（「是不是」不含此结构）
-        Regex::new(
-            r"(?:不是|并非)([^，。；！？\n]{0,40})[，,](?:而)?是([^，。；！？\n]{1,40})",
-        )
-        .expect("rhetoric regex")
+        Regex::new(r"(?:不是|并非)([^，。；！？\n]{0,40})[，,](?:而)?是([^，。；！？\n]{1,40})")
+            .expect("rhetoric regex")
     })
 }
 

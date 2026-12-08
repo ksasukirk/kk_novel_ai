@@ -265,15 +265,30 @@ watch(task, (id) => {
   if (id === "polish") floatExpanded.value = true;
 });
 
-const tasks = computed(() => [
-  { id: "outline_run", label: t("ai.taskOutlineRun") },
-  { id: "continue", label: t("ai.taskContinue") },
-  { id: "polish", label: t("ai.taskPolish") },
-  { id: "outline", label: t("ai.taskOutline") },
-  { id: "consistency", label: t("ai.taskConsistency") },
-  { id: "chapter_summary", label: t("ai.taskChapterSummary") },
-  { id: "story_sync", label: t("ai.taskStorySync") },
+const showAdvancedTasks = ref(false);
+const ADVANCED_TASK_IDS = new Set([
+  "outline",
+  "consistency",
+  "chapter_summary",
+  "story_sync",
 ]);
+const tasks = computed(() => {
+  const all = [
+    { id: "outline_run", label: t("ai.taskOutlineRun") },
+    { id: "continue", label: t("ai.taskContinue") },
+    { id: "polish", label: t("ai.taskPolish") },
+    { id: "outline", label: t("ai.taskOutline") },
+    { id: "consistency", label: t("ai.taskConsistency") },
+    { id: "chapter_summary", label: t("ai.taskChapterSummary") },
+    { id: "story_sync", label: t("ai.taskStorySync") },
+  ];
+  if (showAdvancedTasks.value) return all;
+  return all.filter((x) => !ADVANCED_TASK_IDS.has(x.id));
+});
+
+watch(showAdvancedTasks, (on) => {
+  if (!on && ADVANCED_TASK_IDS.has(task.value)) task.value = "continue";
+});
 
 const EDITOR_DRAFT_TASKS = new Set(["continue", "polish"]);
 
@@ -940,6 +955,14 @@ function onToggleLayout() {
           <select v-model="task" class="ai-float-task" :title="focusHint">
             <option v-for="t in tasks" :key="t.id" :value="t.id">{{ t.label }}</option>
           </select>
+          <button
+            type="button"
+            class="link-btn ai-task-more"
+            :title="showAdvancedTasks ? $t('ai.less') : $t('ai.more')"
+            @click="showAdvancedTasks = !showAdvancedTasks"
+          >
+            {{ showAdvancedTasks ? $t("ai.less") : $t("ai.more") }}
+          </button>
         </div>
         <textarea
           v-show="!(task === 'continue' && instructionQueue)"
@@ -1072,6 +1095,14 @@ function onToggleLayout() {
           @click="task = t.id"
         >
           {{ t.label }}
+        </button>
+        <button
+          type="button"
+          class="chip"
+          :class="showAdvancedTasks ? 'chip-active' : ''"
+          @click="showAdvancedTasks = !showAdvancedTasks"
+        >
+          {{ showAdvancedTasks ? $t("ai.less") : $t("ai.more") }}
         </button>
       </div>
       <div v-if="task === 'outline_run'" class="field outline-run-block">
@@ -1841,6 +1872,13 @@ function onToggleLayout() {
 }
 .ai-float-task-wrap {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ai-task-more {
+  font-size: 11px;
+  white-space: nowrap;
 }
 .ai-float-task {
   height: 32px;

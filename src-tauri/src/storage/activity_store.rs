@@ -55,6 +55,32 @@ pub fn list_gen_log(limit: usize) -> AppResult<Vec<GenLogEntry>> {
     Ok(out)
 }
 
+/// 当前 `gen_log` 行数。
+pub fn count_gen_log(conn: &rusqlite::Connection) -> AppResult<usize> {
+    let n: i64 = conn
+        .query_row("SELECT COUNT(*) FROM gen_log", [], |r| r.get(0))
+        .map_err(|e| AppError::msg(e.to_string()))?;
+    Ok(n.max(0) as usize)
+}
+
+/// 只保留按 `ts` 最新的 `keep` 条，返回删除条数。
+pub fn prune_gen_log_conn(conn: &rusqlite::Connection, keep: usize) -> AppResult<usize> {
+    let total = count_gen_log(conn)?;
+    if total <= keep {
+        return Ok(0);
+    }
+    let excess = total - keep;
+    let deleted = conn
+        .execute(
+            "DELETE FROM gen_log WHERE id IN (
+                 SELECT id FROM gen_log ORDER BY ts ASC LIMIT ?1
+             )",
+            params![excess as i64],
+        )
+        .map_err(|e| AppError::msg(e.to_string()))?;
+    Ok(deleted)
+}
+
 pub fn replace_gen_log(entries: &[GenLogEntry]) -> AppResult<()> {
     let conn = open_activity_db()?;
     let tx = conn
@@ -78,6 +104,47 @@ pub fn replace_gen_log(entries: &[GenLogEntry]) -> AppResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::schema;
+
+    #[test]
+    fn prune_gen_log_keeps_newest_rows() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        schema::init_activity_schema(&conn).unwrap();
+        for i in 0..5 {
+            conn.execute(
+                "INSERT INTO gen_log(id, ts, line_json) VALUES(?1, ?2, ?3)",
+                params![
+                    format!("id-{i}"),
+                    format!("2026-01-0{}T00:00:00Z", i + 1),
+                    "{}"
+                ],
+            )
+            .unwrap();
+        }
+
+        assert_eq!(count_gen_log(&conn).unwrap(), 5);
+        assert_eq!(prune_gen_log_conn(&conn, 3).unwrap(), 2);
+        assert_eq!(count_gen_log(&conn).unwrap(), 3);
+
+        let oldest: String = conn
+            .query_row("SELECT id FROM gen_log ORDER BY ts ASC LIMIT 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(oldest, "id-2");
+    }
+
+    #[test]
+    fn prune_gen_log_noop_when_under_limit() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        schema::init_activity_schema(&conn).unwrap();
+        assert_eq!(prune_gen_log_conn(&conn, 10).unwrap(), 0);
+    }
+}
+
 pub fn save_chat_free(session: &ChatSession) -> AppResult<()> {
     let conn = open_activity_db()?;
     conn.execute(
@@ -96,11 +163,9 @@ pub fn load_chat_free() -> AppResult<Option<ChatSession>> {
     }
     let conn = open_activity_db()?;
     let json: Option<String> = conn
-        .query_row(
-            "SELECT value_json FROM chat_free WHERE id = 1",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT value_json FROM chat_free WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| AppError::msg(e.to_string()))?;
     Ok(json.and_then(|s| serde_json::from_str(&s).ok()))

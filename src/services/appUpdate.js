@@ -43,6 +43,7 @@ export async function downloadAppUpdate(info, onProgress) {
       apiDownloadUrl: info.api_download_url || "",
       assetName: info.asset_name || "",
       latest: info.latest || "",
+      sha256Url: info.sha256_url || "",
     });
   } finally {
     try {

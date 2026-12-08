@@ -7,6 +7,7 @@
 //! - longform_entities / longform_threads：后续状态库使用
 
 pub mod pacing;
+pub mod pipeline;
 
 use crate::error::{AppError, AppResult};
 use crate::storage::work_store;
@@ -249,6 +250,8 @@ pub struct LongformMetrics {
     pub avg_repeat_ratio: f64,
     pub avg_dialogue_ratio: f64,
     pub avg_action_ratio: f64,
+    /// 已累计的卷成本（人民币）
+    pub cost_cny: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -369,7 +372,13 @@ pub fn validate_contract(value: &Value) -> AppResult<()> {
     if !value.is_object() {
         return Err(AppError::msg("contract must be a JSON object"));
     }
-    for key in ["must_do", "must_not", "intended_state_delta", "thread_ops", "new_entities"] {
+    for key in [
+        "must_do",
+        "must_not",
+        "intended_state_delta",
+        "thread_ops",
+        "new_entities",
+    ] {
         if let Some(v) = value.get(key) {
             if !v.is_null() && !v.is_array() {
                 return Err(AppError::msg(format!("contract.{key} must be an array")));
@@ -378,7 +387,9 @@ pub fn validate_contract(value: &Value) -> AppResult<()> {
     }
     if let Some(v) = value.get("chapter_no") {
         if !v.is_null() && !v.is_number() && !v.is_string() {
-            return Err(AppError::msg("contract.chapter_no must be number or string"));
+            return Err(AppError::msg(
+                "contract.chapter_no must be number or string",
+            ));
         }
     }
     if let Some(v) = value.get("hook_type") {
@@ -513,14 +524,16 @@ pub fn get_plan(root: &Path, id: &str) -> AppResult<Option<PlanRecord>> {
         )
         .optional()
         .map_err(|e| AppError::msg(format!("get longform plan: {e}")))?;
-    Ok(row.map(|(kind, title, status, updated_at, text)| PlanRecord {
-        id: id.to_string(),
-        kind,
-        title,
-        status,
-        updated_at,
-        plan: serde_json::from_str(&text).unwrap_or(Value::Null),
-    }))
+    Ok(
+        row.map(|(kind, title, status, updated_at, text)| PlanRecord {
+            id: id.to_string(),
+            kind,
+            title,
+            status,
+            updated_at,
+            plan: serde_json::from_str(&text).unwrap_or(Value::Null),
+        }),
+    )
 }
 
 pub fn list_plans(root: &Path, kind: &str) -> AppResult<Vec<PlanRecord>> {
@@ -595,7 +608,9 @@ pub fn list_plans(root: &Path, kind: &str) -> AppResult<Vec<PlanRecord>> {
 fn stable_id(prefix: &str, name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .filter(|c| !c.is_whitespace() && !matches!(c, ':' | '/' | '\\' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .filter(|c| {
+            !c.is_whitespace() && !matches!(c, ':' | '/' | '\\' | '*' | '?' | '"' | '<' | '>' | '|')
+        })
         .take(80)
         .collect();
     if cleaned.is_empty() {
@@ -804,12 +819,7 @@ pub fn list_events(root: &Path, chapter_id: &str, limit: i64) -> AppResult<Vec<E
     Ok(out)
 }
 
-pub fn upsert_thread(
-    root: &Path,
-    id: &str,
-    status: &str,
-    value: Value,
-) -> AppResult<ThreadRecord> {
+pub fn upsert_thread(root: &Path, id: &str, status: &str, value: Value) -> AppResult<ThreadRecord> {
     let title = value
         .get("title")
         .and_then(|v| v.as_str())
@@ -1109,8 +1119,7 @@ pub fn state_summary(root: &Path) -> AppResult<StateSummary> {
                 Ok(SnapshotRecord {
                     chapter_id: r.get(0)?,
                     created_at: r.get(1)?,
-                    snapshot: serde_json::from_str(&r.get::<_, String>(2)?)
-                        .unwrap_or(Value::Null),
+                    snapshot: serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or(Value::Null),
                 })
             },
         )
@@ -1134,7 +1143,13 @@ pub fn state_summary(root: &Path) -> AppResult<StateSummary> {
 fn text_bigrams(text: &str) -> Vec<String> {
     let chars: Vec<char> = text
         .chars()
-        .filter(|c| !c.is_whitespace() && !matches!(c, '，' | '。' | '；' | '：' | '、' | '！' | '？' | ',' | '.' | '!' | '?'))
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '，' | '。' | '；' | '：' | '、' | '！' | '？' | ',' | '.' | '!' | '?'
+                )
+        })
         .collect();
     if chars.len() < 2 {
         return Vec::new();
@@ -1163,12 +1178,19 @@ fn phrase_coverage(phrase: &str, text: &str) -> f64 {
 
 fn ends_sentence(text: &str) -> bool {
     match text.trim().chars().last() {
-        Some(c) => matches!(c, '。' | '！' | '？' | '…' | '」' | '』' | '"' | '”' | '）' | ')' | '.' | '!' | '?'),
+        Some(c) => matches!(
+            c,
+            '。' | '！' | '？' | '…' | '」' | '』' | '"' | '”' | '）' | ')' | '.' | '!' | '?'
+        ),
         None => true,
     }
 }
 
-pub fn deterministic_audit(root: &Path, chapter_id: &str, text: &str) -> AppResult<DeterministicAudit> {
+pub fn deterministic_audit(
+    root: &Path,
+    chapter_id: &str,
+    text: &str,
+) -> AppResult<DeterministicAudit> {
     let chapter_id = chapter_id.trim();
     let text = text.trim();
     let chars = text.chars().count();
@@ -1267,12 +1289,30 @@ pub fn deterministic_audit(root: &Path, chapter_id: &str, text: &str) -> AppResu
             severity: "p1".into(),
             code: "incomplete".into(),
             message: "正文结尾停在半句".into(),
-            evidence: text.chars().rev().take(30).collect::<String>().chars().rev().collect(),
+            evidence: text
+                .chars()
+                .rev()
+                .take(30)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect(),
             suggestion: "补完当前句再停".into(),
         });
     }
-    let hook = contract.get("hook").and_then(|v| v.as_str()).unwrap_or("").trim();
-    let tail: String = text.chars().rev().take(800).collect::<String>().chars().rev().collect();
+    let hook = contract
+        .get("hook")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let tail: String = text
+        .chars()
+        .rev()
+        .take(800)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
     let hook_hit = if hook.is_empty() {
         true
     } else {
@@ -1362,7 +1402,13 @@ pub fn get_quality(root: &Path, chapter_id: &str) -> AppResult<Option<QualityRec
         .query_row(
             "SELECT verdict, created_at, value_json FROM longform_quality WHERE chapter_id = ?1",
             params![chapter_id.trim()],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
         )
         .optional()
         .map_err(|e| AppError::msg(format!("get quality: {e}")))?;
@@ -1376,9 +1422,7 @@ pub fn get_quality(root: &Path, chapter_id: &str) -> AppResult<Option<QualityRec
 
 pub fn metrics(root: &Path) -> AppResult<LongformMetrics> {
     let conn = work_store::open_work_db(root)?;
-    let one = |sql: &str| -> i64 {
-        conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
-    };
+    let one = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0) };
     let chapters = one("SELECT COUNT(*) FROM chapters");
     let words = conn
         .query_row(
@@ -1398,6 +1442,13 @@ pub fn metrics(root: &Path) -> AppResult<LongformMetrics> {
     let quality_total = one("SELECT COUNT(*) FROM longform_quality");
     let quality_pass = one("SELECT COUNT(*) FROM longform_quality WHERE verdict = 'pass'");
     let quality_blocked = one("SELECT COUNT(*) FROM longform_quality WHERE verdict = 'blocked'");
+    let cost_cny: f64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(cost_cny), 0) FROM longform_volume_costs",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0.0);
 
     let mut info_sum = 0.0f64;
     let mut repeat_sum = 0.0f64;
@@ -1446,10 +1497,27 @@ pub fn metrics(root: &Path) -> AppResult<LongformMetrics> {
         quality_total,
         quality_pass,
         quality_blocked,
-        avg_info_density: if samples == 0 { 0.0 } else { info_sum / samples as f64 },
-        avg_repeat_ratio: if samples == 0 { 0.0 } else { repeat_sum / samples as f64 },
-        avg_dialogue_ratio: if samples == 0 { 0.0 } else { dialogue_sum / samples as f64 },
-        avg_action_ratio: if samples == 0 { 0.0 } else { action_sum / samples as f64 },
+        avg_info_density: if samples == 0 {
+            0.0
+        } else {
+            info_sum / samples as f64
+        },
+        avg_repeat_ratio: if samples == 0 {
+            0.0
+        } else {
+            repeat_sum / samples as f64
+        },
+        avg_dialogue_ratio: if samples == 0 {
+            0.0
+        } else {
+            dialogue_sum / samples as f64
+        },
+        avg_action_ratio: if samples == 0 {
+            0.0
+        } else {
+            action_sum / samples as f64
+        },
+        cost_cny,
     })
 }
 
@@ -2090,7 +2158,8 @@ mod tests {
     }
 
     #[test]
-    fn pacing_detects_hook_repeat_and_payoff_gap() {        let root = temp_root("pacing");
+    fn pacing_detects_hook_repeat_and_payoff_gap() {
+        let root = temp_root("pacing");
         for i in 1..=4 {
             save_contract(
                 &root,
@@ -2160,7 +2229,8 @@ mod tests {
     }
 
     #[test]
-    fn state_roundtrip_and_summary() {        let root = temp_root("state");
+    fn state_roundtrip_and_summary() {
+        let root = temp_root("state");
         upsert_entity(
             &root,
             "",
@@ -2247,6 +2317,7 @@ mod tests {
             .unwrap_or_default()
     }
 
+    #[allow(dead_code)]
     fn apply_state_json(root: &Path, chapter_id: &str, state: &serde_json::Value) {
         if let Some(arr) = state.get("new_entities").and_then(|v| v.as_array()) {
             for item in arr {
@@ -2254,7 +2325,10 @@ mod tests {
                 if name.is_empty() {
                     continue;
                 }
-                let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("entity");
+                let kind = item
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("entity");
                 let _ = upsert_entity(root, "", kind, name, item.clone());
             }
         }
@@ -2266,7 +2340,11 @@ mod tests {
         if let Some(arr) = state.get("threads").and_then(|v| v.as_array()) {
             for item in arr {
                 let op = item.get("op").and_then(|v| v.as_str()).unwrap_or("open");
-                let status = if op == "payoff" || op == "close" { "closed" } else { "open" };
+                let status = if op == "payoff" || op == "close" {
+                    "closed"
+                } else {
+                    "open"
+                };
                 let _ = upsert_thread(root, "", status, item.clone());
             }
         }
@@ -2297,6 +2375,15 @@ mod tests {
             .map_err(|e| e.to_string())
     }
 
+    fn outcome_coverage(audit: &serde_json::Value) -> f64 {
+        let llm = audit;
+        let det = audit
+            .get("deterministic")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        coverage_of(llm, &det)
+    }
+
     fn coverage_of(llm: &serde_json::Value, det: &serde_json::Value) -> f64 {
         let cc = llm.get("contract_coverage");
         let total = cc
@@ -2325,6 +2412,7 @@ mod tests {
         1.0
     }
 
+    #[allow(dead_code)]
     async fn audit_generated(
         client: &crate::llm::LmStudioClient,
         settings: &crate::settings::AppSettings,
@@ -2398,7 +2486,8 @@ mod tests {
             "少年林凡被逐出宗门，凭一块残缺玉佩重新修炼，从外门杂役一步步杀回内门，最终揭开玉佩与灭门真相。第一卷写外门大比与第一次越级战斗。"
                 .into();
         project.genre = "xuanhuan".into();
-        project.style = "节奏紧凑，冲突密集；每章有明确目标、阻力和结尾钩子；避免流水账和重复解释。".into();
+        project.style =
+            "节奏紧凑，冲突密集；每章有明确目标、阻力和结尾钩子；避免流水账和重复解释。".into();
         crate::project::save_project_meta(&root, &project).unwrap();
         for i in 2..=10 {
             crate::project::create_chapter(&root, &format!("第{i}章"), "待写").unwrap();
@@ -2418,6 +2507,7 @@ mod tests {
         let settings = crate::settings::load_settings().expect("load settings");
         let client = crate::llm::LmStudioClient::new();
         let mut total_tokens = 0u64;
+        let mut total_cost = 0.0f64;
         let mut chapter_reports = Vec::new();
         let mut blocked_at: Option<usize> = None;
         let started = std::time::Instant::now();
@@ -2441,7 +2531,14 @@ mod tests {
         if let Ok(o) = &vol_out {
             total_tokens += o.usage.total_tokens as u64;
         }
-        let _ = save_plan(&root, "volume:1", "volume", "第一卷", "planned", volume_json.clone());
+        let _ = save_plan(
+            &root,
+            "volume:1",
+            "volume",
+            "第一卷",
+            "planned",
+            volume_json.clone(),
+        );
 
         // 弧规划
         let arc_req = crate::writing::WritingRequest {
@@ -2463,7 +2560,14 @@ mod tests {
         if let Ok(o) = &arc_out {
             total_tokens += o.usage.total_tokens as u64;
         }
-        let _ = save_plan(&root, "arc:1:1", "arc", "第一弧", "planned", arc_json.clone());
+        let _ = save_plan(
+            &root,
+            "arc:1:1",
+            "arc",
+            "第一弧",
+            "planned",
+            arc_json.clone(),
+        );
 
         for (idx, ch) in chapters.iter().enumerate() {
             let chapter_started = std::time::Instant::now();
@@ -2510,218 +2614,87 @@ mod tests {
             .collect::<Vec<_>>()
             .join("；");
             let patch = crate::project::ChapterMetaPatch {
-                summary: Some(if summary.is_empty() { ch.summary.clone() } else { summary }),
+                summary: Some(if summary.is_empty() {
+                    ch.summary.clone()
+                } else {
+                    summary
+                }),
                 must_do: Some(join_contract_array(&contract, "must_do")),
                 must_not: Some(join_contract_array(&contract, "must_not")),
                 ..Default::default()
             };
             let _ = crate::project::update_chapter_meta(&root, &ch.id, patch);
 
-            let prose_req = crate::writing::WritingRequest {
-                project_root: root.to_string_lossy().to_string(),
+            let runner = crate::longform::pipeline::WritingTaskRunner::new(settings.clone());
+            let opts = crate::longform::pipeline::ChapterRunOptions {
                 chapter_id: ch.id.clone(),
-                task: "continue".into(),
-                instruction: format!(
-                    "按以下章节合同写完整章，只写本章：\n{}",
-                    serde_json::to_string_pretty(&contract).unwrap_or_default()
-                ),
-                outline_run: Some(true),
-                ..Default::default()
+                force: true,
+                repair: true,
+                dry_run: false,
+                max_p0_retries: 2,
+                on_step: None,
             };
-            let prose_out = run_bench_task(&client, &settings, &prose_req).await;
-            let mut text = prose_out
-                .as_ref()
-                .map(|o| o.text.trim().to_string())
-                .unwrap_or_default();
-            if let Ok(o) = &prose_out {
-                total_tokens += o.usage.total_tokens as u64;
-            }
-            if text.is_empty() {
-                chapter_reports.push(serde_json::json!({
-                    "chapter": idx + 1,
-                    "error": "empty prose",
-                    "raw": prose_out.as_ref().err().cloned().unwrap_or_default(),
-                }));
-                continue;
-            }
-
-            let (
-                mut detv,
-                mut pacingv,
-                mut llm_audit,
-                mut p0,
-                mut p1,
-                audit_tokens,
-                mut coverage,
-            ) = audit_generated(&client, &settings, &root, &ch.id, &text, "xuanhuan").await;
-            total_tokens += audit_tokens;
-
-            let mut retries = 0;
-            for attempt in 0..2 {
-                if p0 == 0 {
+            let out = match crate::longform::pipeline::run_chapter(&runner, &root, &opts).await {
+                Ok(o) => o,
+                Err(e) => {
+                    chapter_reports.push(serde_json::json!({
+                        "chapter": idx + 1,
+                        "chapter_id": ch.id,
+                        "title": ch.title,
+                        "error": e.to_string(),
+                    }));
+                    blocked_at = Some(idx + 1);
                     break;
                 }
-                retries += 1;
-                let instruction = if attempt == 0 {
-                    format!(
-                        "上一次本章未通过质量审计。必须修复以下 P0：\n{}\n\n合同：\n{}\n\n重写完整本章，严格遵守 must_not。",
-                        serde_json::to_string_pretty(&serde_json::json!({
-                            "deterministic": &detv,
-                            "llm": &llm_audit,
-                        }))
-                        .unwrap_or_default(),
-                        serde_json::to_string_pretty(&contract).unwrap_or_default()
-                    )
-                } else {
-                    format!(
-                        "第二次重写。上次仍未通过：\n{}\n\n合同：\n{}\n\n必须：全章只保留合同 POV 视角，其他角色只写可见动作/表情/对白，禁止写其内心；删除所有 must_not 违反项；结尾完成 must_do 并收束。只输出正文。",
-                        serde_json::to_string_pretty(&serde_json::json!({
-                            "deterministic": &detv,
-                            "llm": &llm_audit,
-                        }))
-                        .unwrap_or_default(),
-                        serde_json::to_string_pretty(&contract).unwrap_or_default()
-                    )
-                };
-                let retry_req = crate::writing::WritingRequest {
-                    project_root: root.to_string_lossy().to_string(),
-                    chapter_id: ch.id.clone(),
-                    task: "continue".into(),
-                    instruction,
-                    outline_run: Some(true),
-                    ..Default::default()
-                };
-                if let Ok(o) = run_bench_task(&client, &settings, &retry_req).await {
-                    total_tokens += o.usage.total_tokens as u64;
-                    let retry_text = o.text.trim().to_string();
-                    if retry_text.is_empty() {
-                        break;
-                    }
-                    text = retry_text;
-                    let next =
-                        audit_generated(&client, &settings, &root, &ch.id, &text, "xuanhuan")
-                            .await;
-                    detv = next.0;
-                    pacingv = next.1;
-                    llm_audit = next.2;
-                    p0 = next.3;
-                    p1 = next.4;
-                    total_tokens += next.5;
-                    coverage = next.6;
-                } else {
-                    break;
-                }
-            }
-
-            let mut repairs = 0;
-            let coverage_before_repair = coverage;
-            if p0 == 0 && p1 > 0 {
-                let repair_req = crate::writing::WritingRequest {
-                    project_root: root.to_string_lossy().to_string(),
-                    chapter_id: ch.id.clone(),
-                    task: "quality_repair".into(),
-                    instruction: serde_json::to_string_pretty(&serde_json::json!({
-                        "deterministic": &detv,
-                        "llm": &llm_audit,
-                    }))
-                    .unwrap_or_default(),
-                    branch_context_text: Some(text.clone()),
-                    ..Default::default()
-                };
-                if let Ok(o) = run_bench_task(&client, &settings, &repair_req).await {
-                    total_tokens += o.usage.total_tokens as u64;
-                    let revised = o.text.trim().to_string();
-                    if !revised.is_empty() && revised != text {
-                        let next =
-                            audit_generated(&client, &settings, &root, &ch.id, &revised, "xuanhuan")
-                                .await;
-                        if next.3 == 0 && next.6 + 0.01 >= coverage_before_repair {
-                            repairs = 1;
-                            text = revised;
-                            detv = next.0;
-                            pacingv = next.1;
-                            llm_audit = next.2;
-                            p0 = next.3;
-                            p1 = next.4;
-                            total_tokens += next.5;
-                            coverage = next.6;
-                        }
-                    }
-                }
-            }
-
-            let mut coverage_repairs = 0;
-            if p0 == 0 && coverage < 0.9 {
-                let req = crate::writing::WritingRequest {
-                    project_root: root.to_string_lossy().to_string(),
-                    chapter_id: ch.id.clone(),
-                    task: "continue".into(),
-                    instruction: format!(
-                        "合同 must_do 覆盖率只有 {:.0}%。重写完整本章：逐条兑现每一条 must_do，每条都要有具体场景/动作/结果，不能只提一句；严格遵守 must_not。合同：\n{}",
-                        coverage * 100.0,
-                        serde_json::to_string_pretty(&contract).unwrap_or_default()
-                    ),
-                    outline_run: Some(true),
-                    branch_context_text: Some(text.clone()),
-                    ..Default::default()
-                };
-                if let Ok(o) = run_bench_task(&client, &settings, &req).await {
-                    total_tokens += o.usage.total_tokens as u64;
-                    let revised = o.text.trim().to_string();
-                    if !revised.is_empty() && revised != text {
-                        let next =
-                            audit_generated(&client, &settings, &root, &ch.id, &revised, "xuanhuan")
-                                .await;
-                        if next.3 == 0 && next.6 > coverage {
-                            coverage_repairs = 1;
-                            text = revised;
-                            detv = next.0;
-                            pacingv = next.1;
-                            llm_audit = next.2;
-                            p0 = next.3;
-                            p1 = next.4;
-                            total_tokens += next.5;
-                            coverage = next.6;
-                        }
-                    }
-                }
-            }
-
-            let report = serde_json::json!({
-                "deterministic": detv,
-                "pacing": pacingv,
-                "llm": llm_audit,
-            });
-            let verdict = if p0 == 0 { "pass" } else { "blocked" };
-            let _ = save_quality(&root, &ch.id, verdict, report);
-            if p0 == 0 {
-                let _ = crate::project::write_chapter(&root, &ch.id, &text);
-                let _ = crate::project::update_chapter_meta(
-                    &root,
-                    &ch.id,
-                    crate::project::ChapterMetaPatch {
-                        status: Some("outline_complete".into()),
-                        ..Default::default()
-                    },
-                );
-                let state_req = crate::writing::WritingRequest {
-                    project_root: root.to_string_lossy().to_string(),
-                    chapter_id: ch.id.clone(),
-                    task: "state_extract".into(),
-                    ..Default::default()
-                };
-                if let Ok(o) = run_bench_task(&client, &settings, &state_req).await {
-                    total_tokens += o.usage.total_tokens as u64;
-                    if let Some(state) = extract_json(&o.raw_text) {
-                        apply_state_json(&root, &ch.id, &state);
-                    }
-                }
-                let _ = save_contract(&root, &ch.id, "committed", contract.clone());
+            };
+            total_cost += out.cost;
+            let p0 = out
+                .audit
+                .get("p0")
+                .and_then(|v| v.as_array())
+                .map(Vec::len)
+                .unwrap_or(0);
+            let p1 = out
+                .audit
+                .get("p1")
+                .and_then(|v| v.as_array())
+                .map(Vec::len)
+                .unwrap_or(0);
+            let coverage = outcome_coverage(&out.audit);
+            let retries = out
+                .audit
+                .get("p0_retry")
+                .and_then(|v| v.get("attempts"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let repairs = if out
+                .audit
+                .get("repair")
+                .and_then(|v| v.get("attempted"))
+                .and_then(|v| v.as_bool())
+                == Some(true)
+                && out
+                    .audit
+                    .get("repair")
+                    .and_then(|v| v.get("rejected"))
+                    .is_none()
+            {
+                1
             } else {
-                // 保留被拦章正文，便于分析；不改变章节状态。
-                let _ = crate::project::write_chapter(&root, &ch.id, &text);
-                let _ = save_contract(&root, &ch.id, "blocked", contract.clone());
-            }
+                0
+            };
+            let coverage_repairs = if out
+                .audit
+                .get("coverage_repair")
+                .and_then(|v| v.get("attempted"))
+                .and_then(|v| v.as_bool())
+                == Some(true)
+            {
+                1
+            } else {
+                0
+            };
+            let verdict = if out.ok { "pass" } else { "blocked" };
             chapter_reports.push(serde_json::json!({
                 "chapter": idx + 1,
                 "chapter_id": ch.id,
@@ -2733,10 +2706,11 @@ mod tests {
                 "repairs": repairs,
                 "coverage_repairs": coverage_repairs,
                 "coverage": (coverage * 1000.0).round() / 1000.0,
-                "chars": text.chars().count(),
+                "cost_cny": out.cost,
+                "chars": out.text.chars().count(),
                 "elapsed_sec": (chapter_started.elapsed().as_millis() as f64 / 1000.0 * 10.0).round() / 10.0,
             }));
-            if p0 > 0 {
+            if !out.ok {
                 blocked_at = Some(idx + 1);
                 break;
             }
@@ -2747,6 +2721,7 @@ mod tests {
             "root": root.display().to_string(),
             "elapsed_sec": (started.elapsed().as_millis() as f64 / 1000.0 * 10.0).round() / 10.0,
             "total_tokens": total_tokens,
+            "total_cost_cny": (total_cost * 1000.0).round() / 1000.0,
             "blocked_at": blocked_at,
             "chapters": chapter_reports,
             "metrics": metrics(&root).ok(),
@@ -2762,6 +2737,9 @@ mod tests {
             serde_json::to_string_pretty(&report).unwrap_or_default(),
         );
         println!("REAL_BENCHMARK_REPORT={}", report_path.display());
-        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
     }
 }

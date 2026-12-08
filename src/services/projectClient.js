@@ -529,8 +529,30 @@ export async function listLoreAt(root) {
   return await invoke("lore_list", { root });
 }
 
-export async function listLoreScoped() {
-  return await invoke("lore_list_scoped", { root: appState.projectRoot });
+export async function listLoreScoped(lite = false) {
+  return await invoke("lore_list_scoped", {
+    root: appState.projectRoot,
+    lite: !!lite,
+  });
+}
+
+/** 角色/情节索引共用：同一作品与版本只拉一次轻量 scoped */
+let scopedLiteCache = { key: "", promise: null };
+export function listLoreScopedLiteCached() {
+  const key = [
+    appState.projectRoot || "",
+    Number(appState.castRevision) || 0,
+    Number(appState.tropeRevision) || 0,
+  ].join("|");
+  if (scopedLiteCache.key === key && scopedLiteCache.promise) {
+    return scopedLiteCache.promise;
+  }
+  const promise = listLoreScoped(true);
+  scopedLiteCache = { key, promise };
+  promise.catch(() => {
+    if (scopedLiteCache.promise === promise) scopedLiteCache = { key: "", promise: null };
+  });
+  return promise;
 }
 
 export async function ensureCharactersLink() {
@@ -588,6 +610,14 @@ export async function exportTxt(output) {
   return await invoke("export_txt", { root: appState.projectRoot, output });
 }
 
+export async function exportMarkdown(output) {
+  return await invoke("export_markdown", { root: appState.projectRoot, output });
+}
+
+export async function exportDocx(output) {
+  return await invoke("export_docx", { root: appState.projectRoot, output });
+}
+
 export async function exportPdf(output) {
   return await invoke("export_pdf", { root: appState.projectRoot, output });
 }
@@ -612,6 +642,15 @@ export async function importTxt(root, file, title) {
 
 export async function importNovelTxt(file, title, opts = {}) {
   return await invoke("import_novel_txt", {
+    file,
+    title: title || "",
+    translateTitles: !!opts.translateTitles,
+    translateLocale: opts.translateLocale || "",
+  });
+}
+
+export async function importNovelEpub(file, title, opts = {}) {
+  return await invoke("import_novel_epub", {
     file,
     title: title || "",
     translateTitles: !!opts.translateTitles,
@@ -665,6 +704,14 @@ export async function loadUsageSummary(root = null) {
 /** 按当前单价重算历史花费，重建账本并写回各作品 gen_activity / .genlog */
 export async function backfillUsageCosts() {
   return await invoke("usage_backfill_costs");
+}
+
+/**
+ * 清理旧生成履历，默认保留最近 3000 条；vacuum 时压缩 activity.sqlite。
+ * @returns {{ok:boolean, deleted:number, kept:number, vacuumed:boolean, size_before:number, size_after:number}}
+ */
+export async function pruneGenLog(keep = 3000, vacuum = true) {
+  return await invoke("genlog_prune", { keep, vacuum });
 }
 
 /** DeepSeek 官方余额；其它提供商返回 ok:false + reason */

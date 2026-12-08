@@ -2,7 +2,14 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/project/trope_styles.rs
 
 pub const CANON_STYLES: &[&str] = &[
-    "含蓄", "露骨", "直言不讳", "肮脏", "细腻", "粗口", "克制", "淫秽",
+    "含蓄",
+    "露骨",
+    "直言不讳",
+    "肮脏",
+    "细腻",
+    "粗口",
+    "克制",
+    "淫秽",
 ];
 
 const ALIASES: &[(&str, &str)] = &[

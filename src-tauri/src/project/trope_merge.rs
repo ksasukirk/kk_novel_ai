@@ -2,8 +2,8 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/project/trope_merge.rs
 
 use super::{
-    is_trope_kind, normalize_lore_title, open_project, read_lore_kind_list, save_project_meta,
-    write_lore_kind_list, LoreEntry,
+    delete_lore, is_trope_kind, list_lore, normalize_lore_title, open_project, save_project_meta,
+    upsert_lore, LoreEntry,
 };
 use crate::error::AppResult;
 use std::collections::{HashMap, HashSet};
@@ -13,8 +13,8 @@ const PUNCT: &str = "，。、；：！？「」『』（）【】《》—…·
 
 /// 太泛的词不当「两词拼接=标题」的零件，避免 自慰+高潮 误并到别的卡
 const GENERIC_ALIAS: &[&str] = &[
-    "高潮", "自慰", "插入", "触碰", "口交", "手指", "身体", "亲吻", "接吻", "射精",
-    "湿润", "疼痛", "暴露", "裸体", "交合", "后入", "前戏", "磨蹭", "轮廓",
+    "高潮", "自慰", "插入", "触碰", "口交", "手指", "身体", "亲吻", "接吻", "射精", "湿润", "疼痛",
+    "暴露", "裸体", "交合", "后入", "前戏", "磨蹭", "轮廓",
 ];
 
 pub fn trope_norm(s: &str) -> String {
@@ -238,7 +238,11 @@ fn push_keyword(dst: &mut Vec<String>, raw: &str) {
     dst.push(t.to_string());
 }
 
-fn merge_attr_append(attrs: &mut std::collections::BTreeMap<String, String>, key: &str, add: Option<&String>) {
+fn merge_attr_append(
+    attrs: &mut std::collections::BTreeMap<String, String>,
+    key: &str,
+    add: Option<&String>,
+) {
     let Some(add) = add.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
         return;
     };
@@ -320,11 +324,15 @@ pub fn compact_similar_tropes(root: &Path) -> AppResult<HashMap<String, String>>
     let mut id_map = HashMap::new();
     // 文风种子条不参与近义压缩，避免规范名被并掉
     for kind in ["trope", "kink"] {
-        let mut items = read_lore_kind_list(root, kind)?;
+        let mut items: Vec<LoreEntry> = list_lore(root)?
+            .into_iter()
+            .filter(|e| e.kind == kind)
+            .collect();
         if items.len() < 2 {
             continue;
         }
         let mut changed = false;
+        let mut dropped: Vec<String> = Vec::new();
         loop {
             let mut pair: Option<(usize, usize)> = None;
             'outer: for i in 0..items.len() {
@@ -346,6 +354,7 @@ pub fn compact_similar_tropes(root: &Path) -> AppResult<HashMap<String, String>>
             let drop_idx = if keep_idx == i { j } else { i };
             let merged = merge_trope_lore(&items[keep_idx], &items[drop_idx]);
             changed = true;
+            dropped.push(items[drop_idx].id.clone());
             id_map.insert(items[drop_idx].id.clone(), merged.id.clone());
             let drop_id = items[drop_idx].id.clone();
             let keep_id = items[keep_idx].id.clone();
@@ -363,7 +372,13 @@ pub fn compact_similar_tropes(root: &Path) -> AppResult<HashMap<String, String>>
             items = next;
         }
         if changed {
-            write_lore_kind_list(root, kind, &items)?;
+            // 同时支持 legacy JSON 与 SQLite：逐条 upsert，再删被合并的 id。
+            for e in &items {
+                upsert_lore(root, e.clone())?;
+            }
+            for id in &dropped {
+                let _ = delete_lore(root, id);
+            }
         }
     }
     Ok(id_map)
@@ -475,6 +490,30 @@ mod tests {
     }
 
     #[test]
+    fn compact_similar_works_on_sqlite_store() {
+        let root =
+            std::env::temp_dir().join(format!("kk_trope_compact_sqlite_{}", uuid::Uuid::new_v4()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        crate::storage::work_store::open_work_db(&root).unwrap();
+
+        let mut keep = kink("裙下暴露", &["短裙", "真空", "不穿内裤"]);
+        keep.id = "k1".into();
+        let mut drop = kink("真空短裙", &["真空", "短裙"]);
+        drop.id = "k2".into();
+        drop.content = "凉风钻入腿心".into();
+        upsert_lore(&root, keep).unwrap();
+        upsert_lore(&root, drop).unwrap();
+
+        let map = compact_similar_tropes(&root).unwrap();
+        assert_eq!(map.len(), 1, "{map:?}");
+        let listed = list_lore(&root).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].content.contains("凉风钻入腿心"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn merge_fills_empty_title_en_only() {
         let keep = kink("真空出门", &["暴露"]);
         let mut add = kink("真空出门", &[]);
@@ -485,11 +524,8 @@ mod tests {
         let out = merge_trope_lore(&keep, &add);
         assert_eq!(out.attrs.get("title_en").unwrap(), "outdoor exhibitionism");
         let mut keep2 = out.clone();
-        keep2
-            .attrs
-            .insert("title_en".into(), "keep me".into());
-        add.attrs
-            .insert("title_en".into(), "replace me".into());
+        keep2.attrs.insert("title_en".into(), "keep me".into());
+        add.attrs.insert("title_en".into(), "replace me".into());
         let out2 = merge_trope_lore(&keep2, &add);
         assert_eq!(out2.attrs.get("title_en").unwrap(), "keep me");
     }

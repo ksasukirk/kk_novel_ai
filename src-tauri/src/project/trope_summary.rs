@@ -184,8 +184,8 @@ pub fn trope_summary_status_list(roots: &[String]) -> Value {
 mod tests {
     use super::*;
     use crate::project::{
-        chapters_dir, create_chapter, delete_chapter, save_project_meta, write_chapter, ChapterMeta,
-        NovelProject, VolumeMeta,
+        chapters_dir, create_chapter, delete_chapter, save_project_meta, write_chapter,
+        ChapterMeta, NovelProject, VolumeMeta,
     };
     use std::fs;
     use uuid::Uuid;

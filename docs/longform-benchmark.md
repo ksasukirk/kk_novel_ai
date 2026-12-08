@@ -75,6 +75,8 @@
 题材：玄幻  
 测试：`longform::tests::real_model_benchmark_10_chapters`（`#[ignore]`）
 
+章节流水线：与 GUI / CLI 共用 `longform::pipeline::run_chapter`（`src-tauri/src/longform/pipeline.rs`）
+
 ### 4.1 第一轮：校准前，10 章
 
 | 项 | 结果 |

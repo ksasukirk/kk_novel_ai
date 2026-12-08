@@ -61,7 +61,11 @@ fn take_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-fn cap_messages(messages: &[ChatMessage], per_msg_cap: usize, total_cap: usize) -> Vec<ChatMessage> {
+fn cap_messages(
+    messages: &[ChatMessage],
+    per_msg_cap: usize,
+    total_cap: usize,
+) -> Vec<ChatMessage> {
     let mut out = Vec::new();
     let mut used = 0usize;
     for m in messages {
@@ -118,6 +122,90 @@ pub fn read_all() -> AppResult<Vec<GenLogEntry>> {
         .collect())
 }
 
+/// 默认保留的生成履历条数。
+pub const DEFAULT_GENLOG_KEEP: usize = 3_000;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GenLogPruneOutcome {
+    pub deleted: usize,
+    pub kept: usize,
+    pub vacuumed: bool,
+    pub size_before: u64,
+    pub size_after: u64,
+}
+
+fn file_size(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+/// 只保留最近 `keep` 条生成履历；`vacuum` 仅在 SQLite 路径下生效。
+pub fn prune(keep: usize, vacuum: bool) -> AppResult<GenLogPruneOutcome> {
+    let keep = keep.max(1);
+    if crate::storage::is_storage_migrated() {
+        let path = crate::storage::activity_sqlite_path()?;
+        let size_before = file_size(&path);
+        let conn = crate::storage::activity_store::open_activity_db()?;
+        let total = crate::storage::activity_store::count_gen_log(&conn)?;
+        let deleted = crate::storage::activity_store::prune_gen_log_conn(&conn, keep)?;
+        let mut vacuumed = false;
+        if vacuum && deleted > 0 {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            vacuumed = conn.execute_batch("VACUUM;").is_ok();
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+        drop(conn);
+        Ok(GenLogPruneOutcome {
+            deleted,
+            kept: total.saturating_sub(deleted),
+            vacuumed,
+            size_before,
+            size_after: file_size(&path),
+        })
+    } else {
+        prune_jsonl(keep)
+    }
+}
+
+fn prune_jsonl(keep: usize) -> AppResult<GenLogPruneOutcome> {
+    let path = gen_log_path()?;
+    prune_jsonl_at(&path, keep)
+}
+
+fn prune_jsonl_at(path: &std::path::Path, keep: usize) -> AppResult<GenLogPruneOutcome> {
+    if !path.exists() {
+        return Ok(GenLogPruneOutcome {
+            deleted: 0,
+            kept: 0,
+            vacuumed: false,
+            size_before: 0,
+            size_after: 0,
+        });
+    }
+    let size_before = file_size(path);
+    let text = std::fs::read_to_string(path)?;
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let total = lines.len();
+    if total <= keep {
+        return Ok(GenLogPruneOutcome {
+            deleted: 0,
+            kept: total,
+            vacuumed: false,
+            size_before,
+            size_after: size_before,
+        });
+    }
+    let mut out = lines[total - keep..].join("\n");
+    out.push('\n');
+    std::fs::write(path, out)?;
+    Ok(GenLogPruneOutcome {
+        deleted: total - keep,
+        kept: keep,
+        vacuumed: false,
+        size_before,
+        size_after: file_size(path),
+    })
+}
+
 /// 整文件重写全局 gen_log.jsonl（补齐花费等迁移用）
 pub fn rewrite_all(entries: &[GenLogEntry]) -> AppResult<()> {
     if crate::storage::is_storage_migrated() {
@@ -172,9 +260,7 @@ pub fn make_entry_full(
     settings: &AppSettings,
 ) -> GenLogEntry {
     const CAP: usize = 80_000;
-    let usage = usage.unwrap_or_else(|| {
-        TokenUsage::estimate_from_messages(messages, final_text)
-    });
+    let usage = usage.unwrap_or_else(|| TokenUsage::estimate_from_messages(messages, final_text));
     let cost_cny = crate::usage::calc_cost_cny(&usage, settings, model_used);
     GenLogEntry {
         id: Uuid::new_v4().to_string(),
@@ -235,4 +321,27 @@ pub fn record_llm_call(
     );
     append_log(&entry)?;
     Ok(entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prune_jsonl_keeps_newest_lines() {
+        let dir = std::env::temp_dir().join(format!("kk_genlog_prune_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("gen_log.jsonl");
+        let lines: Vec<String> = (0..5).map(|i| format!("{{\"i\":{i}}}")).collect();
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+
+        let outcome = prune_jsonl_at(&path, 3).unwrap();
+        assert_eq!(outcome.deleted, 2);
+        assert_eq!(outcome.kept, 3);
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        let kept: Vec<&str> = text.lines().collect();
+        assert_eq!(kept, vec!["{\"i\":2}", "{\"i\":3}", "{\"i\":4}"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

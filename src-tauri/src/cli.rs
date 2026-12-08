@@ -58,6 +58,10 @@ enum Commands {
         #[command(subcommand)]
         action: WritingCmd,
     },
+    Longform {
+        #[command(subcommand)]
+        action: LongformCmd,
+    },
     Story {
         #[command(subcommand)]
         action: StoryCmd,
@@ -229,17 +233,9 @@ enum ChapterCmd {
 
 #[derive(Subcommand, Debug)]
 enum LoreCmd {
-    List {
-        root: String,
-    },
-    Upsert {
-        root: String,
-        json: String,
-    },
-    Delete {
-        root: String,
-        lore_id: String,
-    },
+    List { root: String },
+    Upsert { root: String, json: String },
+    Delete { root: String, lore_id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -331,19 +327,31 @@ enum WritingCmd {
 }
 
 #[derive(Subcommand, Debug)]
+enum LongformCmd {
+    /// 按合同跑完整单章流水线（离线直调模型，不驱动 GUI）
+    RunChapter {
+        #[arg(long)]
+        root: String,
+        #[arg(long)]
+        chapter: String,
+        #[arg(long, default_value_t = false)]
+        force: bool,
+        #[arg(long, default_value_t = false)]
+        no_repair: bool,
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        #[arg(long, default_value_t = 2)]
+        max_p0_retries: usize,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum ExportCmd {
-    Txt {
-        root: String,
-        output: String,
-    },
-    Epub {
-        root: String,
-        output: String,
-    },
-    Pdf {
-        root: String,
-        output: String,
-    },
+    Txt { root: String, output: String },
+    Markdown { root: String, output: String },
+    Docx { root: String, output: String },
+    Epub { root: String, output: String },
+    Pdf { root: String, output: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -355,6 +363,17 @@ enum ImportCmd {
         file: String,
         #[arg(long, default_value = "未命名小说")]
         title: String,
+    },
+    /// 导入 EPUB 为写作小说；默认不翻译标题
+    NovelEpub {
+        #[arg(long)]
+        file: String,
+        #[arg(long, default_value = "")]
+        title: String,
+        #[arg(long, default_value_t = false)]
+        translate: bool,
+        #[arg(long, default_value = "")]
+        locale: String,
     },
     /// 导入 TXT 为写作小说（kind=novel）；默认不翻译标题
     NovelTxt {
@@ -385,10 +404,7 @@ enum ImportCmd {
         instruction: String,
     },
     /// 将 distill job 的 pending 应用到作品
-    Apply {
-        root: String,
-        job_id: String,
-    },
+    Apply { root: String, job_id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -441,27 +457,18 @@ enum TropesCmd {
         to: u64,
     },
     /// 批量读作品情节/喜好总结状态
-    Status {
-        roots: Vec<String>,
-    },
+    Status { roots: Vec<String> },
 }
 
 #[derive(Subcommand, Debug)]
 enum StatsCmd {
-    Get {
-        root: String,
-    },
-    SetGoal {
-        root: String,
-        goal_chars: u64,
-    },
+    Get { root: String },
+    SetGoal { root: String, goal_chars: u64 },
 }
 
 #[derive(Subcommand, Debug)]
 enum RagCmd {
-    Rebuild {
-        root: String,
-    },
+    Rebuild { root: String },
 }
 
 fn is_cli_verb(s: &str) -> bool {
@@ -476,6 +483,7 @@ fn is_cli_verb(s: &str) -> bool {
             | "chapter"
             | "lore"
             | "writing"
+            | "longform"
             | "story"
             | "export"
             | "import"
@@ -856,7 +864,9 @@ async fn run_cmd(cli: Cli) -> i32 {
             }
         },
         Commands::Lore { action } => match action {
-            LoreCmd::List { root } => dispatch_rpc(json!({ "cmd": "lore_list", "root": root })).await,
+            LoreCmd::List { root } => {
+                dispatch_rpc(json!({ "cmd": "lore_list", "root": root })).await
+            }
             LoreCmd::Upsert { root, json: raw } => {
                 let entry: Value = match serde_json::from_str(&raw) {
                     Ok(v) => v,
@@ -868,7 +878,8 @@ async fn run_cmd(cli: Cli) -> i32 {
                 dispatch_rpc(json!({ "cmd": "lore_upsert", "root": root, "entry": entry })).await
             }
             LoreCmd::Delete { root, lore_id } => {
-                dispatch_rpc(json!({ "cmd": "lore_delete", "root": root, "lore_id": lore_id })).await
+                dispatch_rpc(json!({ "cmd": "lore_delete", "root": root, "lore_id": lore_id }))
+                    .await
             }
         },
         Commands::Writing { action } => match action {
@@ -920,6 +931,27 @@ async fn run_cmd(cli: Cli) -> i32 {
                 writing_run_cli(request, stream_stderr, offline, apply).await
             }
         },
+        Commands::Longform { action } => match action {
+            LongformCmd::RunChapter {
+                root,
+                chapter,
+                force,
+                no_repair,
+                dry_run,
+                max_p0_retries,
+            } => {
+                dispatch_rpc(json!({
+                    "cmd": "longform_run_chapter",
+                    "root": root,
+                    "chapter_id": chapter,
+                    "force": force,
+                    "repair": !no_repair,
+                    "dry_run": dry_run,
+                    "max_p0_retries": max_p0_retries,
+                }))
+                .await
+            }
+        },
         Commands::Story { action } => match action {
             StoryCmd::Plot { action } => match action {
                 StoryPlotCmd::Get { root } => {
@@ -933,7 +965,8 @@ async fn run_cmd(cli: Cli) -> i32 {
                             return 1;
                         }
                     };
-                    dispatch_rpc(json!({ "cmd": "story_plot_save", "root": root, "plot": plot })).await
+                    dispatch_rpc(json!({ "cmd": "story_plot_save", "root": root, "plot": plot }))
+                        .await
                 }
             },
             StoryCmd::Timeline { action } => match action {
@@ -968,7 +1001,8 @@ async fn run_cmd(cli: Cli) -> i32 {
                             return 1;
                         }
                     };
-                    dispatch_rpc(json!({ "cmd": "story_canon_save", "root": root, "canon": canon })).await
+                    dispatch_rpc(json!({ "cmd": "story_canon_save", "root": root, "canon": canon }))
+                        .await
                 }
             },
             StoryCmd::Relations { action } => match action {
@@ -1002,12 +1036,20 @@ async fn run_cmd(cli: Cli) -> i32 {
                         return 1;
                     }
                 };
-                dispatch_rpc(json!({ "cmd": "story_apply_patch", "root": root, "patch": patch })).await
+                dispatch_rpc(json!({ "cmd": "story_apply_patch", "root": root, "patch": patch }))
+                    .await
             }
         },
         Commands::Export { action } => match action {
             ExportCmd::Txt { root, output } => {
                 dispatch_rpc(json!({ "cmd": "export_txt", "root": root, "output": output })).await
+            }
+            ExportCmd::Markdown { root, output } => {
+                dispatch_rpc(json!({ "cmd": "export_markdown", "root": root, "output": output }))
+                    .await
+            }
+            ExportCmd::Docx { root, output } => {
+                dispatch_rpc(json!({ "cmd": "export_docx", "root": root, "output": output })).await
             }
             ExportCmd::Epub { root, output } => {
                 dispatch_rpc(json!({ "cmd": "export_epub", "root": root, "output": output })).await
@@ -1023,6 +1065,21 @@ async fn run_cmd(cli: Cli) -> i32 {
                     "root": root,
                     "file": file,
                     "title": title
+                }))
+                .await
+            }
+            ImportCmd::NovelEpub {
+                file,
+                title,
+                translate,
+                locale,
+            } => {
+                dispatch_rpc(json!({
+                    "cmd": "import_novel_epub",
+                    "file": file,
+                    "title": title,
+                    "translate_titles": translate,
+                    "translate_locale": locale
                 }))
                 .await
             }
@@ -1106,9 +1163,7 @@ async fn run_cmd(cli: Cli) -> i32 {
                 }
                 dispatch_rpc(payload).await
             }
-            KbCmd::Sync { root } => {
-                dispatch_rpc(json!({ "cmd": "kb_sync", "root": root })).await
-            }
+            KbCmd::Sync { root } => dispatch_rpc(json!({ "cmd": "kb_sync", "root": root })).await,
             KbCmd::SyncAll => dispatch_rpc(json!({ "cmd": "kb_sync_all" })).await,
             KbCmd::Migrate {
                 root,
@@ -1158,10 +1213,14 @@ async fn run_cmd(cli: Cli) -> i32 {
             }
         },
         Commands::Stats { action } => match action {
-            StatsCmd::Get { root } => dispatch_rpc(json!({ "cmd": "stats_get", "root": root })).await,
+            StatsCmd::Get { root } => {
+                dispatch_rpc(json!({ "cmd": "stats_get", "root": root })).await
+            }
             StatsCmd::SetGoal { root, goal_chars } => {
-                dispatch_rpc(json!({ "cmd": "stats_set_goal", "root": root, "goal_chars": goal_chars }))
-                    .await
+                dispatch_rpc(
+                    json!({ "cmd": "stats_set_goal", "root": root, "goal_chars": goal_chars }),
+                )
+                .await
             }
         },
         Commands::Rag { action } => match action {
@@ -1363,6 +1422,11 @@ fn tools_manifest() -> Value {
             {"cmd": "project_apply_title", "args": ["root", "title"], "desc": "写入书名并刷新最近列表"},
             {"cmd": "chapter_read", "args": ["root", "chapter_id"], "desc": "读章节"},
             {"cmd": "chapter_write", "args": ["root", "chapter_id", "content"], "desc": "写章节"},
+            {"cmd": "chapters_search", "args": ["root", "query", "limit?"], "desc": "全书章节正文/标题/章纲搜索"},
+            {"cmd": "chapter_history_list", "args": ["root", "chapter_id"], "desc": "列出章节历史快照"},
+            {"cmd": "chapter_history_read", "args": ["root", "chapter_id", "name"], "desc": "读取历史快照"},
+            {"cmd": "chapter_history_restore", "args": ["root", "chapter_id", "name"], "desc": "恢复历史快照（先备份当前正文）"},
+            {"cmd": "chapter_history_clear", "args": ["root", "chapter_id"], "desc": "清空本章历史快照"},
             {"cmd": "chapter_translate", "args": ["root", "chapter_id", "locale?", "selection?"], "desc": "翻译章正文或选区（不写盘；长文自动切块；已是目标语则跳过）"},
             {"cmd": "chapter_create", "args": ["root", "title", "summary?"], "desc": "新建章节"},
             {"cmd": "chapter_delete", "args": ["root", "chapter_id"], "desc": "删除章节"},
@@ -1378,6 +1442,7 @@ fn tools_manifest() -> Value {
             {"cmd": "memory_remove_block_note", "args": ["root", "chapter_id", "block_key"], "desc": "删除块记忆"},
             {"cmd": "lore_delete", "args": ["root", "lore_id"], "desc": "删除设定"},
             {"cmd": "writing_run", "args": ["request"], "desc": "写作任务；默认走 GUI IPC，--offline 旁路"},
+            {"cmd": "longform_run_chapter", "args": ["root", "chapter_id", "force?", "repair?", "dry_run?", "max_p0_retries?"], "desc": "长篇单章流水线：合同→正文→审计→修复→提交→状态抽取"},
             {"cmd": "story_plot_get", "args": ["root"], "desc": "读故事线"},
             {"cmd": "story_plot_save", "args": ["root", "plot"], "desc": "写故事线"},
             {"cmd": "story_timeline_get", "args": ["root"], "desc": "读时间线"},
@@ -1386,10 +1451,13 @@ fn tools_manifest() -> Value {
             {"cmd": "story_apply_patch", "args": ["root", "patch"], "desc": "应用总谱 patch"},
             {"cmd": "story_dashboard", "args": ["root"], "desc": "叙事仪表盘"},
             {"cmd": "export_txt", "args": ["root", "output"], "desc": "导出 TXT"},
+            {"cmd": "export_markdown", "args": ["root", "output"], "desc": "导出 Markdown"},
+            {"cmd": "export_docx", "args": ["root", "output"], "desc": "导出 DOCX"},
             {"cmd": "export_epub", "args": ["root", "output"], "desc": "导出 EPUB"},
             {"cmd": "export_pdf", "args": ["root", "output"], "desc": "导出 PDF"},
             {"cmd": "import_txt", "args": ["file", "root?", "title?"], "desc": "导入 TXT 为知识库（kind=knowledge_base）；root 空则在 novels 下自动建目录"},
             {"cmd": "import_novel_txt", "args": ["file", "title?", "translate_titles?", "translate_locale?"], "desc": "导入 TXT 为写作小说（kind=novel）；默认不翻译标题"},
+            {"cmd": "import_novel_epub", "args": ["file", "title?", "translate_titles?", "translate_locale?"], "desc": "导入 EPUB 为写作小说（kind=novel）；默认不翻译标题"},
             {"cmd": "import_distill", "args": ["root", "from?", "to?", "apply?", "resume?", "job_id?", "instruction?"], "desc": "按章蒸馏知识库"},
             {"cmd": "tropes_scan", "args": ["root", "from?", "to?"], "desc": "按章抽取情节/喜好到全局仓（to=0 扫完全书）"},
             {"cmd": "rebuild_structure_from_prose", "args": ["root", "from?", "to?"], "desc": "按正文强制重写章纲 + 单生成块指令/摘要（to=0 全书）"},
@@ -1405,6 +1473,7 @@ fn tools_manifest() -> Value {
             {"cmd": "stats_set_goal", "args": ["root", "goal_chars"], "desc": "设置日目标字数"},
             {"cmd": "rag_rebuild", "args": ["root"], "desc": "重建 embedding 索引"},
             {"cmd": "gen_log_list", "args": ["limit?"], "desc": "全局生成日志"},
+            {"cmd": "genlog_prune", "args": ["keep?", "vacuum?"], "desc": "裁剪旧生成履历并可选压缩 activity.sqlite"},
             {"cmd": "project_gen_log_list", "args": ["root", "limit?"], "desc": "作品目录内生成/保存履历"},
             {"cmd": "usage_summary", "args": ["root?"], "desc": "token/费用累计摘要"},
             {"cmd": "usage_backfill_costs", "args": [], "desc": "按当前配置重算历史花费并写回作品目录"},

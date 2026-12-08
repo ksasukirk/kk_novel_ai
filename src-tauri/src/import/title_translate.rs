@@ -62,7 +62,8 @@ pub fn parse_title_translate_json(raw: &str, chapter_count: usize) -> AppResult<
     if cleaned.is_empty() {
         return Err(AppError::t("errors.titleTranslateEmpty"));
     }
-    let obj: Value = serde_json::from_str(&cleaned).map_err(|_| AppError::t("errors.titleTranslateEmpty"))?;
+    let obj: Value =
+        serde_json::from_str(&cleaned).map_err(|_| AppError::t("errors.titleTranslateEmpty"))?;
     let book_title = obj
         .get("book_title")
         .and_then(|v| v.as_str())

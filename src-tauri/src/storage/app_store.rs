@@ -23,11 +23,9 @@ pub fn read_migration_done() -> AppResult<bool> {
     }
     let conn = open_app_db()?;
     let done: i64 = conn
-        .query_row(
-            "SELECT done FROM migration_state WHERE id = 1",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT done FROM migration_state WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .unwrap_or(0);
     Ok(done != 0)
 }
@@ -192,9 +190,7 @@ pub fn load_kb_registry() -> AppResult<Option<KbRegistry>> {
     }
     let conn = open_app_db()?;
     let mut stmt = conn
-        .prepare(
-            "SELECT id, path, title, kind, last_synced_at, registered_at FROM kb_registry",
-        )
+        .prepare("SELECT id, path, title, kind, last_synced_at, registered_at FROM kb_registry")
         .map_err(|e| AppError::msg(e.to_string()))?;
     let rows = stmt
         .query_map([], |r| {

@@ -28,6 +28,33 @@ static MIGRATED_CACHE: AtomicBool = AtomicBool::new(false);
 static MIGRATED_KNOWN: AtomicBool = AtomicBool::new(false);
 static PROGRESS_FN: OnceLock<Mutex<Option<ProgressFn>>> = OnceLock::new();
 
+// 仅测试可见：让本线程的存储读写强制走 legacy JSON 路径。
+//
+// 背景：`is_storage_migrated()` 读取的是进程外的 appdata 状态，同一份测试在
+// “跑过 App 的机器”上会走 SQLite、在干净机器上会走 JSON，结果不可复现。
+// 线程级开关只影响显式使用它的用例，生产路由不变。
+#[cfg(test)]
+thread_local! {
+    static FORCE_LEGACY_STORAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub struct TestLegacyStorageGuard(());
+
+#[cfg(test)]
+impl Drop for TestLegacyStorageGuard {
+    fn drop(&mut self) {
+        FORCE_LEGACY_STORAGE.with(|c| c.set(false));
+    }
+}
+
+/// 测试用：本线程内强制 legacy 存储，drop 后恢复。
+#[cfg(test)]
+pub fn force_legacy_storage_for_test() -> TestLegacyStorageGuard {
+    FORCE_LEGACY_STORAGE.with(|c| c.set(true));
+    TestLegacyStorageGuard(())
+}
+
 pub type ProgressFn = Arc<dyn Fn(MigrationProgress) + Send + Sync>;
 
 pub fn migration_in_progress() -> bool {
@@ -67,9 +94,8 @@ pub fn open_db(path: &Path) -> AppResult<Connection> {
         std::fs::create_dir_all(parent)?;
     }
     let existed = path.is_file();
-    let conn = Connection::open(path).map_err(|e| {
-        AppError::msg(format!("打开 SQLite 失败 {}: {e}", path.display()))
-    })?;
+    let conn = Connection::open(path)
+        .map_err(|e| AppError::msg(format!("打开 SQLite 失败 {}: {e}", path.display())))?;
     // journal_mode 会写进库头，已有 WAL 库不必每次重设（切 WAL 要拿写锁，184 本汇总时开销明显）。
     let wal = !existed || {
         conn.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
@@ -116,6 +142,10 @@ pub fn invalidate_migrated_cache() {
 }
 
 pub fn is_storage_migrated() -> bool {
+    #[cfg(test)]
+    if FORCE_LEGACY_STORAGE.with(|c| c.get()) {
+        return false;
+    }
     if MIGRATED_KNOWN.load(Ordering::SeqCst) {
         return MIGRATED_CACHE.load(Ordering::SeqCst);
     }
@@ -145,10 +175,7 @@ mod project_root_tests {
 
     #[test]
     fn is_project_root_accepts_sqlite_or_json() {
-        let dir = std::env::temp_dir().join(format!(
-            "kk_novel_ai_root_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("kk_novel_ai_root_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert!(!is_project_root(&dir));

@@ -1,5 +1,7 @@
 # 实现 TODO
 
+> 本文件是 0.2.46 之前的里程碑存档，**不是当前计划**。当前计划见 [`todo-0.2.80.md`](todo-0.2.80.md)。
+
 | # | 里程碑 | 状态 | 关键路径 |
 |---|---|---|---|
 | M1 | LM Studio settings / health / models / stream | 完成 | `src-tauri/src/llm/*`, `src/views/SettingsView.vue` |

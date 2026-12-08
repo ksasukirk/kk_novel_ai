@@ -61,7 +61,8 @@ pub(crate) fn is_segment_placeholder_title(title: &str) -> bool {
     }
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
-        regex::Regex::new(r"^第\s*[0-9一二三四五六七八九十百千零〇两]+\s*段").expect("segment title")
+        regex::Regex::new(r"^第\s*[0-9一二三四五六七八九十百千零〇两]+\s*段")
+            .expect("segment title")
     });
     re.is_match(t)
 }
@@ -219,9 +220,8 @@ fn field_looks_cut(s: &str) -> bool {
 
 pub(crate) fn parse_rebuild_json(raw: &str) -> AppResult<RebuildFields> {
     let cleaned = strip_json_fence(raw);
-    let v: Value = serde_json::from_str(&cleaned).map_err(|e| {
-        AppError::msg(format!("rebuild_chapter_from_body JSON: {e}"))
-    })?;
+    let v: Value = serde_json::from_str(&cleaned)
+        .map_err(|e| AppError::msg(format!("rebuild_chapter_from_body JSON: {e}")))?;
     let summary = polish_field_ending(
         v.get("summary")
             .and_then(|x| x.as_str())
@@ -611,17 +611,14 @@ pub async fn rebuild_structure_from_prose(
             new_title = compose_chapter_title(chapter_index, &name);
             body_out = ensure_body_title_line(&body, &new_title);
             if let Err(e) = project::write_chapter(root, &ch.id, &body_out) {
-                report.failed.push(format!("{}: write body title {e}", ch.title));
+                report
+                    .failed
+                    .push(format!("{}: write body title {e}", ch.title));
                 continue;
             }
             // 保留导入占位到 title_src，便于对照
             if let Ok(mut opened) = project::open_project(root) {
-                if let Some(meta) = opened
-                    .project
-                    .chapters
-                    .iter_mut()
-                    .find(|c| c.id == ch.id)
-                {
+                if let Some(meta) = opened.project.chapters.iter_mut().find(|c| c.id == ch.id) {
                     if meta.title_src.trim().is_empty() && is_segment_placeholder_title(&title) {
                         meta.title_src = title.clone();
                     }
@@ -747,7 +744,10 @@ mod tests {
 
     #[test]
     fn compose_title_strips_and_numbers() {
-        assert_eq!(compose_chapter_title(1, "班主任的秘密"), "第一章 班主任的秘密");
+        assert_eq!(
+            compose_chapter_title(1, "班主任的秘密"),
+            "第一章 班主任的秘密"
+        );
         assert_eq!(compose_chapter_title(2, "第2章 放学后"), "第二章 放学后");
         assert_eq!(compose_chapter_title(11, "尾声"), "第11章 尾声");
     }

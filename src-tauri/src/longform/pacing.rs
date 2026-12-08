@@ -33,11 +33,7 @@ pub fn slot_for(chapter_no: u32, genre_pack: &str) -> PacingSlot {
     slot_for_with_volume(chapter_no, genre_pack, false)
 }
 
-pub fn slot_for_with_volume(
-    chapter_no: u32,
-    genre_pack: &str,
-    volume_end: bool,
-) -> PacingSlot {
+pub fn slot_for_with_volume(chapter_no: u32, genre_pack: &str, volume_end: bool) -> PacingSlot {
     let p = profile_for(genre_pack);
     let n = chapter_no.max(1);
     if volume_end && n > 3 {
@@ -138,11 +134,7 @@ pub fn slot_for_with_volume(
     }
 }
 
-pub fn slot_prompt_with_volume(
-    chapter_no: u32,
-    genre_pack: &str,
-    volume_end: bool,
-) -> String {
+pub fn slot_prompt_with_volume(chapter_no: u32, genre_pack: &str, volume_end: bool) -> String {
     let s = slot_for_with_volume(chapter_no, genre_pack, volume_end);
     let req = s
         .requirements
@@ -156,7 +148,8 @@ pub fn slot_prompt_with_volume(
     )
 }
 
-pub fn profile_for(genre_pack: &str) -> PacingProfile {    let g = genre_pack.trim().to_ascii_lowercase();
+pub fn profile_for(genre_pack: &str) -> PacingProfile {
+    let g = genre_pack.trim().to_ascii_lowercase();
     let (small, mid, payoff) = match g.as_str() {
         "xuanhuan" => (5, 15, 3),
         "xianxia" => (6, 18, 4),
@@ -186,7 +179,13 @@ pub struct PacingAudit {
 fn ngrams(text: &str, n: usize) -> Vec<String> {
     let chars: Vec<char> = text
         .chars()
-        .filter(|c| !c.is_whitespace() && !matches!(c, '，' | '。' | '；' | '：' | '、' | '！' | '？' | ',' | '.' | '!' | '?'))
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '，' | '。' | '；' | '：' | '、' | '！' | '？' | ',' | '.' | '!' | '?'
+                )
+        })
         .collect();
     if chars.len() < n {
         return Vec::new();
@@ -242,8 +241,8 @@ fn dialogue_and_action_ratios(text: &str) -> (f64, f64) {
         }
     }
     let action_words = [
-        "打", "踢", "跑", "冲", "抓", "推", "拉", "拽", "挥", "砍", "刺", "射", "扑", "躲",
-        "挡", "摔", "砸", "踩", "跃", "追", "逃", "撞", "掐", "按", "踹",
+        "打", "踢", "跑", "冲", "抓", "推", "拉", "拽", "挥", "砍", "刺", "射", "扑", "躲", "挡",
+        "摔", "砸", "踩", "跃", "追", "逃", "撞", "掐", "按", "踹",
     ];
     let mut action_chars = 0usize;
     let mut sentence = String::new();
@@ -290,7 +289,12 @@ fn load_contracts(root: &Path) -> AppResult<Vec<(String, Value)>> {
     Ok(out)
 }
 
-pub fn audit(root: &Path, chapter_id: &str, text: &str, genre_pack: &str) -> AppResult<PacingAudit> {
+pub fn audit(
+    root: &Path,
+    chapter_id: &str,
+    text: &str,
+    genre_pack: &str,
+) -> AppResult<PacingAudit> {
     let chapter_id = chapter_id.trim();
     let text = text.trim();
     let profile = profile_for(genre_pack);
@@ -315,7 +319,12 @@ pub fn audit(root: &Path, chapter_id: &str, text: &str, genre_pack: &str) -> App
 
     let current_hook = hook_type(&current);
     let mut same_hook = 0usize;
-    for (_, prev) in contracts.iter().rev().skip(contracts.len().saturating_sub(pos)).take(2) {
+    for (_, prev) in contracts
+        .iter()
+        .rev()
+        .skip(contracts.len().saturating_sub(pos))
+        .take(2)
+    {
         if !current_hook.is_empty() && hook_type(prev) == current_hook {
             same_hook += 1;
         }

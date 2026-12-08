@@ -345,15 +345,27 @@ type SectionPair = (&'static str, &'static str);
 
 /// 续写：先砍远处的设定/总谱，最后才动近文与上章收束。
 const CONTINUE_SHRINK: &[SectionPair] = &[
-    ("勾选文风（须体现在叙述与对白；空则忽略）：", "角色人称锁（不可违背）："),
+    (
+        "勾选文风（须体现在叙述与对白；空则忽略）：",
+        "角色人称锁（不可违背）：",
+    ),
     ("关系：", "Canon（锁定不可违背）："),
     ("卷弧：", "本章焦点："),
     ("故事线与承诺：", "时间线（近期）："),
     ("时间线（近期）：", "关系："),
     ("相关设定：", "勾选情节与喜好（须兑现过程；空则忽略）："),
-    ("勾选情节与喜好（须兑现过程；空则忽略）：", "勾选文风（须体现在叙述与对白；空则忽略）："),
-    ("场景节拍：", "节拍状态（pending / in_progress / completed；只推进 in_progress）："),
-    ("节拍状态（pending / in_progress / completed；只推进 in_progress）：", "叙事方向锚点（本轮必须朝此推进）："),
+    (
+        "勾选情节与喜好（须兑现过程；空则忽略）：",
+        "勾选文风（须体现在叙述与对白；空则忽略）：",
+    ),
+    (
+        "场景节拍：",
+        "节拍状态（pending / in_progress / completed；只推进 in_progress）：",
+    ),
+    (
+        "节拍状态（pending / in_progress / completed；只推进 in_progress）：",
+        "叙事方向锚点（本轮必须朝此推进）：",
+    ),
     ("记忆摘要：", "前文（滑动窗口）："),
     ("上章收束（跨章必须衔接；开篇可忽略）：", "记忆摘要："),
     ("前文（滑动窗口）：", "用户指令："),
@@ -364,9 +376,18 @@ const OUTLINE_SHRINK: &[SectionPair] = &[
     ("前文（滑动窗口）：", "用户指令："),
     ("记忆摘要：", "前文（滑动窗口）："),
     ("上章收束（跨章必须衔接；开篇可忽略）：", "记忆摘要："),
-    ("勾选文风（须体现在叙述与对白；空则忽略）：", "角色人称锁（不可违背）："),
-    ("场景节拍：", "节拍状态（pending / in_progress / completed；只推进 in_progress）："),
-    ("节拍状态（pending / in_progress / completed；只推进 in_progress）：", "叙事方向锚点（本轮必须朝此推进）："),
+    (
+        "勾选文风（须体现在叙述与对白；空则忽略）：",
+        "角色人称锁（不可违背）：",
+    ),
+    (
+        "场景节拍：",
+        "节拍状态（pending / in_progress / completed；只推进 in_progress）：",
+    ),
+    (
+        "节拍状态（pending / in_progress / completed；只推进 in_progress）：",
+        "叙事方向锚点（本轮必须朝此推进）：",
+    ),
     ("关系：", "Canon（锁定不可违背）："),
     ("时间线（近期）：", "关系："),
     ("故事线与承诺：", "时间线（近期）："),
@@ -416,7 +437,11 @@ impl BudgetReport {
 }
 
 /// 按优先级裁切 prompt：只缩可裁剪区块，Tier 0/1（章纲/必做/禁止/人称/Canon/指令）绝不截断。
-fn trim_user_prompt_to_budget(user: &str, budget: u32, task: &WritingTask) -> (String, BudgetReport) {
+fn trim_user_prompt_to_budget(
+    user: &str,
+    budget: u32,
+    task: &WritingTask,
+) -> (String, BudgetReport) {
     let mut report = BudgetReport {
         budget,
         before_tokens: approx_tokens(user),
@@ -592,10 +617,11 @@ fn build_prev_chapter_bridge(
         .filter(|s| !s.is_empty());
     let summary = snap.or(note).unwrap_or_else(|| "（无写后总结）".into());
     let tail = take_tail(&prev_content, 700);
-    let tail = if tail.trim().is_empty() || tail.lines().all(|l| {
-        let t = l.trim();
-        t.is_empty() || t.starts_with('#')
-    }) {
+    let tail = if tail.trim().is_empty()
+        || tail.lines().all(|l| {
+            let t = l.trim();
+            t.is_empty() || t.starts_with('#')
+        }) {
         "（上章正文为空）".to_string()
     } else {
         tail
@@ -712,11 +738,7 @@ fn lore_to_text(entries: &[&LoreEntry]) -> String {
         .map(|e| {
             let mut attrs = String::new();
             if !e.attrs.is_empty() {
-                let parts: Vec<String> = e
-                    .attrs
-                    .iter()
-                    .map(|(k, v)| format!("{k}={v}"))
-                    .collect();
+                let parts: Vec<String> = e.attrs.iter().map(|(k, v)| format!("{k}={v}")).collect();
                 attrs = format!("\n属性: {}", parts.join(", "));
             }
             let mut links = String::new();
@@ -909,7 +931,10 @@ pub(crate) fn format_known_tropes_compact(entries: &[LoreEntry]) -> String {
             "style" => &mut styles,
             _ => &mut tropes,
         };
-        if !bucket.iter().any(|x| x.split('|').next().unwrap_or(x) == ident) {
+        if !bucket
+            .iter()
+            .any(|x| x.split('|').next().unwrap_or(x) == ident)
+        {
             bucket.push(label);
         }
     }
@@ -1025,22 +1050,18 @@ fn resolve_writing_options(
     chapter_chars: usize,
 ) -> ChatOptions {
     let analysis = task.is_analysis();
-    let model = req
-        .model
-        .clone()
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            if analysis {
-                let m = settings.resolve_analysis_model();
-                if m.is_empty() {
-                    None
-                } else {
-                    Some(m.to_string())
-                }
+    let model = req.model.clone().filter(|s| !s.is_empty()).or_else(|| {
+        if analysis {
+            let m = settings.resolve_analysis_model();
+            if m.is_empty() {
+                None
             } else {
-                Some(settings.resolve_writing_model_for_task(task.as_route_key(), chapter_chars))
+                Some(m.to_string())
             }
-        });
+        } else {
+            Some(settings.resolve_writing_model_for_task(task.as_route_key(), chapter_chars))
+        }
+    });
     let temperature = req.temperature.or_else(|| {
         if analysis {
             Some(settings.resolve_analysis_temperature())
@@ -1051,10 +1072,7 @@ fn resolve_writing_options(
     // 写作任务：max_tokens 始终与规定字数同量级；分析任务用较短上限
     let max_tokens = if matches!(task, WritingTask::TropeExtract | WritingTask::TropeRefine) {
         req.max_tokens.or(Some(1024))
-    } else if matches!(
-        task,
-        WritingTask::BlockDigest | WritingTask::CastExtract
-    ) {
+    } else if matches!(task, WritingTask::BlockDigest | WritingTask::CastExtract) {
         req.max_tokens.or(Some(512))
     } else if matches!(
         task,
@@ -1184,10 +1202,8 @@ pub fn assemble_messages_with_scores(
         } else {
             req.instruction.as_str()
         };
-        let known_digest = format_known_tropes_compact(&collect_known_trope_entries(
-            root,
-            &opened.project,
-        ));
+        let known_digest =
+            format_known_tropes_compact(&collect_known_trope_entries(root, &opened.project));
         let user = render_template(
             task.template(),
             &[
@@ -1377,9 +1393,8 @@ pub fn assemble_messages_with_scores(
         ranked.push(e);
     }
     all_lore = project::coalesce_unique_lore(ranked);
-    let (entity_lore, trope_pool): (Vec<LoreEntry>, Vec<LoreEntry>) = all_lore
-        .into_iter()
-        .partition(|e| !is_trope_kind(&e.kind));
+    let (entity_lore, trope_pool): (Vec<LoreEntry>, Vec<LoreEntry>) =
+        all_lore.into_iter().partition(|e| !is_trope_kind(&e.kind));
     all_lore = entity_lore;
     let selected_trope_ids = resolve_selected_trope_ids(req, &chapter);
     let selected_all = collect_selected_tropes(&trope_pool, &selected_trope_ids);
@@ -1473,17 +1488,20 @@ pub fn assemble_messages_with_scores(
                     .all(|l| l.trim().is_empty() || l.trim().starts_with('#'));
             if nearly_empty && matches!(task, WritingTask::Continue | WritingTask::OutlineToBeats) {
                 let bridge = build_prev_chapter_bridge(root, &opened.project, &req.chapter_id);
-                if bridge != "（无）" && !bridge.contains("无上章") && !bridge.contains("为空") {
+                if bridge != "（无）" && !bridge.contains("无上章") && !bridge.contains("为空")
+                {
                     recent = format!("【跨章衔接·上章末】\n{bridge}");
                 }
             }
             recent
         }
         WritingTask::OutlineToChapters | WritingTask::OutlineToMindmap => String::new(),
-        WritingTask::PlanVolume | WritingTask::PlanArc | WritingTask::ChapterContract
-        | WritingTask::StateExtract | WritingTask::QualityAudit | WritingTask::QualityRepair => {
-            String::new()
-        }
+        WritingTask::PlanVolume
+        | WritingTask::PlanArc
+        | WritingTask::ChapterContract
+        | WritingTask::StateExtract
+        | WritingTask::QualityAudit
+        | WritingTask::QualityRepair => String::new(),
         WritingTask::BlockDigest
         | WritingTask::CastExtract
         | WritingTask::TropeExtract
@@ -1652,7 +1670,14 @@ pub fn assemble_messages_with_scores(
             } else {
                 scrub_dump_memory(&memory.rolling_summary)
             };
-            (plot_text, timeline_text, relations_text, canon_text, lore_text, memory_text)
+            (
+                plot_text,
+                timeline_text,
+                relations_text,
+                canon_text,
+                lore_text,
+                memory_text,
+            )
         };
     let selection = if req.selection.is_empty() {
         "（无）"
@@ -1745,7 +1770,11 @@ pub fn assemble_messages_with_scores(
                     "{}. [{}] {} — {}",
                     i + 1,
                     if st.is_empty() { "draft" } else { st },
-                    if title.is_empty() { "（无标题）" } else { title },
+                    if title.is_empty() {
+                        "（无标题）"
+                    } else {
+                        title
+                    },
                     if summary.is_empty() {
                         "（无章纲）"
                     } else {
@@ -1941,10 +1970,18 @@ fn extract_volume_constraints(plan: &serde_json::Value) -> String {
         return String::new();
     };
     let mut parts = Vec::new();
-    if let Some(x) = v.get("antagonist").and_then(|x| x.as_str()).filter(|x| !x.trim().is_empty()) {
+    if let Some(x) = v
+        .get("antagonist")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.trim().is_empty())
+    {
         parts.push(format!("本卷主要对手：{x}"));
     }
-    if let Some(x) = v.get("map").and_then(|x| x.as_str()).filter(|x| !x.trim().is_empty()) {
+    if let Some(x) = v
+        .get("map")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.trim().is_empty())
+    {
         parts.push(format!("本卷主要地图：{x}"));
     }
     if let Some(x) = v
@@ -2014,8 +2051,16 @@ fn assemble_longform_plan(
                     "第{}卷《{}》：目标={}；摘要={}；章数={}",
                     i + 1,
                     v.title,
-                    if v.arc_goal.trim().is_empty() { "（未设）" } else { v.arc_goal.trim() },
-                    if v.arc_summary.trim().is_empty() { "（未设）" } else { v.arc_summary.trim() },
+                    if v.arc_goal.trim().is_empty() {
+                        "（未设）"
+                    } else {
+                        v.arc_goal.trim()
+                    },
+                    if v.arc_summary.trim().is_empty() {
+                        "（未设）"
+                    } else {
+                        v.arc_summary.trim()
+                    },
                     v.chapter_ids.len()
                 )
             })
@@ -2496,7 +2541,16 @@ pub async fn run_writing(
     }
     let scores = if matches!(
         task,
-        WritingTask::BlockDigest | WritingTask::CastExtract | WritingTask::TropeExtract | WritingTask::TropeRefine | WritingTask::SectionPlan | WritingTask::OutlineToBeats | WritingTask::OutlineToChapters | WritingTask::OutlineToMindmap | WritingTask::BeatsToStoryboard | WritingTask::ContentToImagePrompt
+        WritingTask::BlockDigest
+            | WritingTask::CastExtract
+            | WritingTask::TropeExtract
+            | WritingTask::TropeRefine
+            | WritingTask::SectionPlan
+            | WritingTask::OutlineToBeats
+            | WritingTask::OutlineToChapters
+            | WritingTask::OutlineToMindmap
+            | WritingTask::BeatsToStoryboard
+            | WritingTask::ContentToImagePrompt
     ) {
         None
     } else {
@@ -2563,7 +2617,10 @@ pub async fn run_writing(
     }
 
     let (chat_result, model_used, fallback_from) = if skip_primary {
-        let fb_model = options.model.clone().unwrap_or_else(|| primary_model.clone());
+        let fb_model = options
+            .model
+            .clone()
+            .unwrap_or_else(|| primary_model.clone());
         let r = client
             .chat_stream(settings, &messages, &options, cancel.clone(), &mut on_delta)
             .await
@@ -2588,9 +2645,7 @@ pub async fn run_writing(
             Err(e) => {
                 let fb = resolve_fallback_model(settings, req, &primary_model);
                 if let Some(fb_model) = fb {
-                    eprintln!(
-                        "[writing] 模型 `{primary_model}` 失败：{e}；回退到 `{fb_model}`"
-                    );
+                    eprintln!("[writing] 模型 `{primary_model}` 失败：{e}；回退到 `{fb_model}`");
                     options.model = Some(fb_model.clone());
                     let r = client
                         .chat_stream(settings, &messages, &options, cancel.clone(), &mut on_delta)
@@ -2631,8 +2686,7 @@ pub async fn run_writing(
             .map(|(_, c)| c);
         let raw_len = text.chars().count();
         // 复读检测仅用于重试与日志标注；交付/预览/插入一律保留原文，禁止静默截断
-        let (clean, was_trunc) =
-            dedupe::sanitize_generation(&text, existing.as_deref());
+        let (clean, was_trunc) = dedupe::sanitize_generation(&text, existing.as_deref());
         truncated = was_trunc;
         if was_trunc && raw_len > 0 {
             eprintln!(
@@ -2642,9 +2696,7 @@ pub async fn run_writing(
             );
         }
 
-        let allow_retry = req
-            .retry_on_loop
-            .unwrap_or(settings.writing_retry_on_loop);
+        let allow_retry = req.retry_on_loop.unwrap_or(settings.writing_retry_on_loop);
         if truncated
             && allow_retry
             && matches!(task, WritingTask::Continue)
@@ -2684,8 +2736,7 @@ pub async fn run_writing(
                 )
                 .await
             {
-                let (clean2, trunc2) =
-                    dedupe::sanitize_generation(&r2.text, existing.as_deref());
+                let (clean2, trunc2) = dedupe::sanitize_generation(&r2.text, existing.as_deref());
                 // 重试更长（按原文）或检测更干净时采用重试原文
                 if r2.text.chars().count() > text.chars().count()
                     || clean2.chars().count() > clean.chars().count()
@@ -2735,10 +2786,7 @@ pub async fn run_writing(
     }
 
     // 续写 / 同位置重写：未到下限才补篇幅；半句未收束则补完。超出范围不再扩写，也不按字数截断已写正文。
-    if matches!(
-        task,
-        WritingTask::Continue | WritingTask::SameSlotVariant
-    ) {
+    if matches!(task, WritingTask::Continue | WritingTask::SameSlotVariant) {
         let min_chars = settings.resolve_writing_target_chars() as usize;
         let soft_max = settings.resolve_writing_max_chars() as usize;
         let hard_cap = settings.resolve_writing_hard_cap_chars() as usize;
@@ -2755,9 +2803,8 @@ pub async fn run_writing(
             let need = min_chars.saturating_sub(have);
             let need_length = have < min_chars;
             // 半句补写最多两次，避免模型每次都在 max_tokens 处截断时把正文刷到几倍长。
-            let need_sentence = sentence_fills < 2
-                && have < hard_cap
-                && continuity::prose_incomplete(&text);
+            let need_sentence =
+                sentence_fills < 2 && have < hard_cap && continuity::prose_incomplete(&text);
             // 软上限后不再为章纲扩写，避免冲到旧 8000 帽
             let need_outline = outline_run
                 && !need_length
@@ -2774,15 +2821,11 @@ pub async fn run_writing(
             };
             // 硬顶只挡继续扩写。半句不按字数停：篇幅靠提示里的字数范围，正文不截断。
             if have >= hard_cap && mode != "sentence" {
-                eprintln!(
-                    "[writing] completeness hard-cap {have} >= {hard_cap}; skip {mode}"
-                );
+                eprintln!("[writing] completeness hard-cap {have} >= {hard_cap}; skip {mode}");
                 break;
             }
             if mode != "sentence" && have >= soft_max {
-                eprintln!(
-                    "[writing] soft-max {have} >= {soft_max}; skip {mode}"
-                );
+                eprintln!("[writing] soft-max {have} >= {soft_max}; skip {mode}");
                 break;
             }
             fill_i += 1;
@@ -2793,11 +2836,7 @@ pub async fn run_writing(
                 "[writing] completeness-fill {fill_i}/{MAX_FILLS} mode={mode} have={have} min={min_chars} soft={soft_max}"
             );
 
-            let sep = if text.ends_with('\n') {
-                "\n"
-            } else {
-                "\n\n"
-            };
+            let sep = if text.ends_with('\n') { "\n" } else { "\n\n" };
             on_delta(sep);
             text.push_str(sep);
             raw_text.push_str(sep);
@@ -2898,8 +2937,7 @@ pub async fn run_writing(
                     }
                     text.push_str(&append);
                     raw_text.push_str(&append);
-                    usage.prompt_tokens =
-                        usage.prompt_tokens.saturating_add(r.usage.prompt_tokens);
+                    usage.prompt_tokens = usage.prompt_tokens.saturating_add(r.usage.prompt_tokens);
                     usage.completion_tokens = usage
                         .completion_tokens
                         .saturating_add(r.usage.completion_tokens);
@@ -2968,12 +3006,8 @@ pub async fn run_writing(
         } else {
             req.block_key.trim().to_string()
         };
-        let _ = project::append_block_note(
-            Path::new(&req.project_root),
-            &req.chapter_id,
-            &key,
-            &text,
-        )?;
+        let _ =
+            project::append_block_note(Path::new(&req.project_root), &req.chapter_id, &key, &text)?;
     }
 
     Ok(WritingOutcome {
@@ -3259,7 +3293,10 @@ mod tests {
             include_str!("../../prompts/quality_audit.md"),
         ] {
             let out = render_template(tpl, &map);
-            assert!(!out.contains("{{"), "unresolved variable in longform prompt: {out}");
+            assert!(
+                !out.contains("{{"),
+                "unresolved variable in longform prompt: {out}"
+            );
         }
     }
 
@@ -3274,7 +3311,10 @@ mod tests {
         assert!(out.contains("她是她"), "{out}");
         assert!(out.contains("保持紧凑"), "{out}");
         assert!(!out.contains("…(上下文已截断)"), "{out}");
-        assert!(report.trimmed.iter().any(|s| s.contains("相关设定")), "{report:?}");
+        assert!(
+            report.trimmed.iter().any(|s| s.contains("相关设定")),
+            "{report:?}"
+        );
     }
 
     #[test]
@@ -3339,7 +3379,10 @@ mod tests {
         assert!(n >= 1844, "got {n}");
         assert!(n <= 3457, "got {n}");
         let soft_budget = ((4000_f64) * 1.25).ceil() as u32;
-        assert_eq!(outline_continue_max_tokens(7000, 50_000, 4000), soft_budget.min(8192));
+        assert_eq!(
+            outline_continue_max_tokens(7000, 50_000, 4000),
+            soft_budget.min(8192)
+        );
     }
 
     #[test]
@@ -3354,7 +3397,10 @@ mod tests {
         assert!(soft <= ((2048_f64) * 1.35).ceil() as u32 + 1, "got {soft}");
         assert!(s.resolve_writing_hard_cap_chars() > soft);
         let mt = s.resolve_writing_max_tokens();
-        assert!(mt <= ((soft as f64) * 1.25).ceil() as u32 + 1, "got {mt} soft={soft}");
+        assert!(
+            mt <= ((soft as f64) * 1.25).ceil() as u32 + 1,
+            "got {mt} soft={soft}"
+        );
     }
 
     #[test]
@@ -3396,9 +3442,7 @@ mod tests {
     fn compact_catalog_title_en_suffix_keeps_old_prefix() {
         let old = dummy_lore("1", "kink", "旧卡");
         let mut with_en = dummy_lore("2", "kink", "新卡");
-        with_en
-            .attrs
-            .insert("title_en".into(), "new card".into());
+        with_en.attrs.insert("title_en".into(), "new card".into());
         let before = format_known_tropes_compact(std::slice::from_ref(&old));
         assert_eq!(before, "kink: 旧卡");
         let after = format_known_tropes_compact(&[with_en, old]);

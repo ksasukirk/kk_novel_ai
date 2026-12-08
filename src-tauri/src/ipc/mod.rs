@@ -3,6 +3,7 @@
 //!
 //! GUI 进程监听 127.0.0.1，写入 app_data/ipc.json；CLI 连接后转发 writing_run 等命令。
 
+use crate::automation::AutomationRegistry;
 use crate::error::{AppError, AppResult};
 use crate::gui_writing;
 use crate::llm::stream::CancelRegistry;
@@ -98,12 +99,13 @@ pub fn start_ipc_server(
     app: AppHandle,
     cancel_reg: Arc<CancelRegistry>,
     prepare_reg: Arc<PrepareRegistry>,
+    automation_reg: Arc<AutomationRegistry>,
 ) {
     if IPC_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = run_server(app, cancel_reg, prepare_reg).await {
+        if let Err(e) = run_server(app, cancel_reg, prepare_reg, automation_reg).await {
             eprintln!("[ipc] server stopped: {e}");
         }
         IPC_RUNNING.store(false, Ordering::SeqCst);
@@ -115,6 +117,7 @@ async fn run_server(
     app: AppHandle,
     cancel_reg: Arc<CancelRegistry>,
     prepare_reg: Arc<PrepareRegistry>,
+    automation_reg: Arc<AutomationRegistry>,
 ) -> AppResult<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -132,9 +135,12 @@ async fn run_server(
         let app2 = app.clone();
         let cancel2 = cancel_reg.clone();
         let prep2 = prepare_reg.clone();
+        let automation2 = automation_reg.clone();
         let token2 = token.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = handle_connection(stream, app2, cancel2, prep2, token2).await {
+            if let Err(e) =
+                handle_connection(stream, app2, cancel2, prep2, automation2, token2).await
+            {
                 eprintln!("[ipc] connection error: {e}");
             }
         });
@@ -146,6 +152,7 @@ async fn handle_connection(
     app: AppHandle,
     cancel_reg: Arc<CancelRegistry>,
     prepare_reg: Arc<PrepareRegistry>,
+    automation_reg: Arc<AutomationRegistry>,
     token: String,
 ) -> AppResult<()> {
     let (reader, writer) = stream.into_split();
@@ -160,7 +167,11 @@ async fn handle_connection(
         let req: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
-                write_json(&writer, &json!({ "ok": false, "error": format!("JSON: {e}") })).await?;
+                write_json(
+                    &writer,
+                    &json!({ "ok": false, "error": format!("JSON: {e}") }),
+                )
+                .await?;
                 continue;
             }
         };
@@ -201,6 +212,13 @@ async fn handle_connection(
                 Ok(json!({ "id": id, "ok": true }))
             }
             "preview_apply" => preview_apply(&app, &req, &id),
+            "ui" => {
+                let r = ui_automation(&app, &automation_reg, &req).await;
+                match r {
+                    Ok(v) => Ok(json!({ "id": id, "ok": true, "result": v })),
+                    Err(e) => Err(e),
+                }
+            }
             "writing_run" => {
                 writing_run_ipc(&app, &cancel_reg, &prepare_reg, &req, &id, &writer).await
             }
@@ -235,6 +253,53 @@ async fn write_json(
     w.write_all(s.as_bytes()).await?;
     w.flush().await?;
     Ok(())
+}
+
+async fn ui_automation(
+    app: &AppHandle,
+    reg: &Arc<AutomationRegistry>,
+    req: &Value,
+) -> AppResult<Value> {
+    if std::env::var("KK_NOVEL_AUTOMATION")
+        .map(|v| v == "0" || v.eq_ignore_ascii_case("off"))
+        .unwrap_or(false)
+    {
+        return Err(AppError::msg(
+            "UI 自动化已关闭（环境变量 KK_NOVEL_AUTOMATION=0）",
+        ));
+    }
+    let op = req
+        .get("op")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if op.is_empty() {
+        return Err(AppError::msg(
+            "ui 需要 op：status / snapshot / navigate / click / set / press",
+        ));
+    }
+    let call_id = Uuid::new_v4().to_string();
+    let rx = reg.register(&call_id);
+    let payload = json!({
+        "id": call_id,
+        "op": op,
+        "args": req.get("args").cloned().unwrap_or_else(|| json!({})),
+    });
+    if let Err(e) = app.emit("automation-cmd", payload) {
+        reg.cancel(&call_id);
+        return Err(AppError::msg(format!("发送自动化事件失败: {e}")));
+    }
+    match tokio::time::timeout(Duration::from_secs(12), rx).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(_)) => Err(AppError::msg("自动化通道已关闭")),
+        Err(_) => {
+            reg.cancel(&call_id);
+            Err(AppError::msg(
+                "自动化超时：前端未响应（界面可能未加载完成）",
+            ))
+        }
+    }
 }
 
 fn preview_apply(app: &AppHandle, req: &Value, id: &Value) -> AppResult<Value> {
@@ -407,9 +472,7 @@ pub async fn cli_request(req: Value, mut on_chunk: impl FnMut(&str)) -> AppResul
     let addr = format!("{}:{}", ep.host, ep.port);
     let stream = tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(&addr))
         .await
-        .map_err(|_| {
-            AppError::t_fmt("errors.connectGuiIpcTimeout", &[("addr", &addr)])
-        })?
+        .map_err(|_| AppError::t_fmt("errors.connectGuiIpcTimeout", &[("addr", &addr)]))?
         .map_err(|e| {
             AppError::t_fmt(
                 "errors.connectGuiIpcFailed",
@@ -438,8 +501,9 @@ pub async fn cli_request(req: Value, mut on_chunk: impl FnMut(&str)) -> AppResul
         if n == 0 {
             return Err(AppError::t("errors.guiIpcClosed"));
         }
-        let v: Value = serde_json::from_str(buf.trim())
-            .map_err(|e| AppError::t_fmt("errors.ipcResponseJsonInvalid", &[("e", &e.to_string())]))?;
+        let v: Value = serde_json::from_str(buf.trim()).map_err(|e| {
+            AppError::t_fmt("errors.ipcResponseJsonInvalid", &[("e", &e.to_string())])
+        })?;
         if v.get("type").and_then(|t| t.as_str()) == Some("chunk") {
             if let Some(d) = v.get("delta").and_then(|x| x.as_str()) {
                 on_chunk(d);

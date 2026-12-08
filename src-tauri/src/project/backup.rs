@@ -75,10 +75,16 @@ fn materialize_work_tree(root: &Path, dest: &Path) -> AppResult<()> {
         fs::write(dir.join(name), serde_json::to_string_pretty(&e)?)?;
     }
     if let Ok(mem) = crate::storage::work_store::load_memory(root) {
-        fs::write(dest.join("memory.json"), serde_json::to_string_pretty(&mem)?)?;
+        fs::write(
+            dest.join("memory.json"),
+            serde_json::to_string_pretty(&mem)?,
+        )?;
     }
     if let Ok(Some(stats)) = crate::storage::work_store::load_stats_json(root) {
-        fs::write(dest.join("stats.json"), serde_json::to_string_pretty(&stats)?)?;
+        fs::write(
+            dest.join("stats.json"),
+            serde_json::to_string_pretty(&stats)?,
+        )?;
     }
     for name in ["plot", "timeline", "relations", "canon", "storyboard"] {
         if let Ok(Some(v)) = crate::storage::work_store::load_story_doc(root, name) {
@@ -162,18 +168,29 @@ pub fn export_project_zip(root: &Path) -> AppResult<serde_json::Value> {
 fn validate_zip_entry_name(name: &str) -> AppResult<PathBuf> {
     let name = name.replace('\\', "/");
     if name.is_empty() || name.starts_with('/') || name.contains('\0') {
-        return Err(AppError::t_fmt("errors.illegalBackupEntry", &[("name", &name)]));
+        return Err(AppError::t_fmt(
+            "errors.illegalBackupEntry",
+            &[("name", &name)],
+        ));
     }
     let path = PathBuf::from(&name);
     for c in path.components() {
         match c {
             Component::Normal(_) => {}
             Component::CurDir => {}
-            _ => return Err(AppError::t_fmt("errors.illegalBackupPath", &[("name", &name)])),
+            _ => {
+                return Err(AppError::t_fmt(
+                    "errors.illegalBackupPath",
+                    &[("name", &name)],
+                ))
+            }
         }
     }
     if name.contains("..") {
-        return Err(AppError::t_fmt("errors.illegalBackupPath", &[("name", &name)]));
+        return Err(AppError::t_fmt(
+            "errors.illegalBackupPath",
+            &[("name", &name)],
+        ));
     }
     Ok(path)
 }
@@ -182,8 +199,7 @@ fn decode_base64(data: &str) -> AppResult<Vec<u8>> {
     use std::io::Cursor;
     // 简易 base64：借助标准库不可用时用手动；这里用简单实现
     fn decode_inner(input: &str) -> Result<Vec<u8>, String> {
-        const TABLE: &[u8] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut out = Vec::new();
         let mut buf: u32 = 0;
         let mut bits: i32 = 0;
@@ -209,20 +225,23 @@ fn decode_base64(data: &str) -> AppResult<Vec<u8>> {
 }
 
 /// 从 ZIP 字节导入作品到 novels 目录
-pub fn import_project_zip_bytes(bytes: &[u8], preferred_title: Option<&str>) -> AppResult<serde_json::Value> {
+pub fn import_project_zip_bytes(
+    bytes: &[u8],
+    preferred_title: Option<&str>,
+) -> AppResult<serde_json::Value> {
     if bytes.len() as u64 > MAX_ZIP_BYTES {
         return Err(AppError::t("errors.backupTooLarge"));
     }
     let cursor = std::io::Cursor::new(bytes);
-    let mut archive =
-        ZipArchive::new(cursor).map_err(|e| AppError::t_fmt("errors.cannotOpenBackupZip", &[("e", &e.to_string())]))?;
+    let mut archive = ZipArchive::new(cursor)
+        .map_err(|e| AppError::t_fmt("errors.cannotOpenBackupZip", &[("e", &e.to_string())]))?;
 
     let mut has_project = false;
     let mut staged: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     for i in 0..archive.len() {
-        let mut file = archive
-            .by_index(i)
-            .map_err(|e| AppError::t_fmt("errors.readBackupEntryFailed", &[("e", &e.to_string())]))?;
+        let mut file = archive.by_index(i).map_err(|e| {
+            AppError::t_fmt("errors.readBackupEntryFailed", &[("e", &e.to_string())])
+        })?;
         if file.is_dir() {
             continue;
         }
@@ -322,7 +341,8 @@ pub fn import_project_zip_bytes(bytes: &[u8], preferred_title: Option<&str>) -> 
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&out, buf).map_err(|e| AppError::t_fmt("errors.writeFailed", &[("e", &e.to_string())]))?;
+        fs::write(&out, buf)
+            .map_err(|e| AppError::t_fmt("errors.writeFailed", &[("e", &e.to_string())]))?;
     }
 
     let has_work = dest.join("work.sqlite").is_file();
@@ -341,11 +361,8 @@ pub fn import_project_zip_bytes(bytes: &[u8], preferred_title: Option<&str>) -> 
                 let content = fs::read_to_string(&path).unwrap_or_default();
                 bodies.push((ch.id.clone(), content));
             }
-            let _ = crate::storage::work_store::save_full_project(
-                &dest,
-                &opened_fs.project,
-                &bodies,
-            );
+            let _ =
+                crate::storage::work_store::save_full_project(&dest, &opened_fs.project, &bodies);
             if let Ok(lore) = crate::project::list_lore_fs(&dest) {
                 let _ = crate::storage::work_store::replace_lore(&dest, &lore);
             }
@@ -361,7 +378,10 @@ pub fn import_project_zip_bytes(bytes: &[u8], preferred_title: Option<&str>) -> 
     }))
 }
 
-pub fn import_project_zip_base64(data_b64: &str, preferred_title: Option<&str>) -> AppResult<serde_json::Value> {
+pub fn import_project_zip_base64(
+    data_b64: &str,
+    preferred_title: Option<&str>,
+) -> AppResult<serde_json::Value> {
     let bytes = decode_base64(data_b64.trim())?;
     import_project_zip_bytes(&bytes, preferred_title)
 }
@@ -373,7 +393,8 @@ pub fn read_export_file_base64(path: &str) -> AppResult<serde_json::Value> {
     if !p.starts_with(&cache) {
         return Err(AppError::t("errors.onlyReadExportCache"));
     }
-    let bytes = fs::read(&p).map_err(|e| AppError::t_fmt("errors.readFailed", &[("e", &e.to_string())]))?;
+    let bytes =
+        fs::read(&p).map_err(|e| AppError::t_fmt("errors.readFailed", &[("e", &e.to_string())]))?;
     Ok(json!({
         "ok": true,
         "filename": p.file_name().and_then(|s| s.to_str()).unwrap_or("export.bin"),

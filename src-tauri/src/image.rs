@@ -35,7 +35,11 @@ fn normalize_base(url: &str) -> String {
 }
 
 fn safe_rel_path(rel: &str) -> AppResult<PathBuf> {
-    let rel = rel.replace('\\', "/").trim().trim_start_matches('/').to_string();
+    let rel = rel
+        .replace('\\', "/")
+        .trim()
+        .trim_start_matches('/')
+        .to_string();
     if rel.is_empty() || rel.contains("..") {
         return Err(AppError::t("errors.illegalImagePath"));
     }
@@ -48,9 +52,7 @@ fn safe_rel_path(rel: &str) -> AppResult<PathBuf> {
 pub fn abs_under_root(root: &Path, rel: &str) -> AppResult<PathBuf> {
     let rel_path = safe_rel_path(rel)?;
     let abs = root.join(&rel_path);
-    let root_c = root
-        .canonicalize()
-        .unwrap_or_else(|_| root.to_path_buf());
+    let root_c = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if let Ok(canon) = abs.canonicalize() {
         if !canon.starts_with(&root_c) {
             return Err(AppError::t("errors.imagePathOutsideProject"));

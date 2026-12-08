@@ -5,9 +5,76 @@
 import { t } from "../i18n/index.js";
 
 export const SIDEBAR_MODE_KEY = "kk_sidebar_mode";
+export const UI_MODE_KEY = "kk_ui_mode";
+export const PLAN_TAB_KEY = "kk_plan_tab";
+export const LORE_TAB_KEY = "kk_lore_tab";
 export const EDITOR_TOC_VISIBLE_KEY = "kk_editor_toc_visible";
 export const EDITOR_TROPE_PICKER_KEY = "kk_editor_trope_picker";
 export const AI_PANEL_LAYOUT_KEY = "kk_ai_panel_layout";
+
+/** @typedef {'longform' | 'full'} UiMode */
+
+/** @returns {UiMode} */
+export function readUiMode() {
+  try {
+    if (localStorage.getItem(UI_MODE_KEY) === "full") return "full";
+  } catch {
+    /* ignore */
+  }
+  return "longform";
+}
+
+/** @param {UiMode} mode */
+export function saveUiMode(mode) {
+  try {
+    localStorage.setItem(UI_MODE_KEY, mode === "full" ? "full" : "longform");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** @typedef {'outline' | 'engine'} PlanTab */
+/** @typedef {'characters' | 'lore' | 'story' | 'tropes'} LoreTab */
+
+/** @returns {PlanTab} */
+export function readPlanTab() {
+  try {
+    if (localStorage.getItem(PLAN_TAB_KEY) === "engine") return "engine";
+  } catch {
+    /* ignore */
+  }
+  return "outline";
+}
+
+/** @param {PlanTab} tab */
+export function savePlanTab(tab) {
+  try {
+    localStorage.setItem(PLAN_TAB_KEY, tab === "engine" ? "engine" : "outline");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** @returns {LoreTab} */
+export function readLoreTab() {
+  try {
+    const v = localStorage.getItem(LORE_TAB_KEY);
+    if (v === "lore" || v === "story" || v === "tropes") return v;
+  } catch {
+    /* ignore */
+  }
+  return "characters";
+}
+
+/** @param {LoreTab} tab */
+export function saveLoreTab(tab) {
+  const value = ["lore", "story", "tropes"].includes(tab) ? tab : "characters";
+  try {
+    localStorage.setItem(LORE_TAB_KEY, value);
+  } catch {
+    /* ignore */
+  }
+}
 
 /** @typedef {'expanded' | 'compact' | 'closed'} SidebarMode */
 /** @typedef {'dock' | 'float' | 'hidden'} AiPanelLayout */

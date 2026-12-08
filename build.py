@@ -618,6 +618,17 @@ def publish_github_release(
     assets = [str(p.resolve()) for p in outputs if p.exists() and p.is_file()]
     if not assets:
         raise RuntimeError("没有可上传的构建产物")
+    # 为每个安装包生成 .sha256，应用内更新会强制校验（见 update.rs verify_sha256）。
+    for p in outputs:
+        if not (p.exists() and p.is_file()):
+            continue
+        if p.suffix.lower() not in (".exe", ".apk"):
+            continue
+        digest = _sha256_file(p)
+        sha_path = p.with_name(p.name + ".sha256")
+        sha_path.write_text(f"{digest}  {p.name}\n", encoding="utf-8")
+        assets.append(str(sha_path.resolve()))
+        print(f"[INFO] SHA-256 asset: {sha_path.name}")
 
     _ensure_gh_ready(env)
 

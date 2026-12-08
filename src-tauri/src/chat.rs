@@ -61,24 +61,20 @@ pub fn chat_session_get(mode: &str, project_root: Option<&str>) -> AppResult<Val
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| AppError::t("errors.needProject"))?;
-                crate::storage::work_store::load_novel_chat(Path::new(root))?
-                    .unwrap_or_else(|| ChatSession {
+                crate::storage::work_store::load_novel_chat(Path::new(root))?.unwrap_or_else(|| {
+                    ChatSession {
                         mode: mode.into(),
                         ..Default::default()
-                    })
+                    }
+                })
             }
-            "free" => crate::storage::activity_store::load_chat_free()?.unwrap_or_else(|| {
-                ChatSession {
+            "free" => {
+                crate::storage::activity_store::load_chat_free()?.unwrap_or_else(|| ChatSession {
                     mode: mode.into(),
                     ..Default::default()
-                }
-            }),
-            _ => {
-                return Err(AppError::t_fmt(
-                    "errors.unknownChatMode",
-                    &[("mode", mode)],
-                ))
+                })
             }
+            _ => return Err(AppError::t_fmt("errors.unknownChatMode", &[("mode", mode)])),
         }
     } else {
         let path = session_path(mode, project_root)?;
@@ -132,12 +128,7 @@ pub fn chat_session_save(
             "free" => {
                 crate::storage::activity_store::save_chat_free(&s)?;
             }
-            _ => {
-                return Err(AppError::t_fmt(
-                    "errors.unknownChatMode",
-                    &[("mode", mode)],
-                ))
-            }
+            _ => return Err(AppError::t_fmt("errors.unknownChatMode", &[("mode", mode)])),
         }
     } else {
         let path = session_path(mode, project_root)?;

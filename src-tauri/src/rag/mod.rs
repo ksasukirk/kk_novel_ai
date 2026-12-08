@@ -21,7 +21,10 @@ fn open_db(root: &Path) -> AppResult<Connection> {
     }
     let path = db_path(root);
     let conn = Connection::open(&path).map_err(|e| {
-        AppError::t_fmt("errors.openEmbeddingsSqliteFailed", &[("e", &e.to_string())])
+        AppError::t_fmt(
+            "errors.openEmbeddingsSqliteFailed",
+            &[("e", &e.to_string())],
+        )
     })?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL;
@@ -85,7 +88,13 @@ fn lore_index_text(e: &LoreEntry) -> String {
     )
 }
 
-fn upsert_row(conn: &Connection, id: &str, kind: &str, text: &str, vector: &[f32]) -> AppResult<()> {
+fn upsert_row(
+    conn: &Connection,
+    id: &str,
+    kind: &str,
+    text: &str,
+    vector: &[f32],
+) -> AppResult<()> {
     let blob = vec_to_blob(vector);
     let now = chrono::Utc::now().to_rfc3339();
     conn.execute(
@@ -260,6 +269,7 @@ pub fn spawn_index_chapter(root: String, chapter_id: String, content: String) {
             return;
         }
         let client = LmStudioClient::new();
-        let _ = upsert_chapter_tail(&client, &settings, Path::new(&root), &chapter_id, &content).await;
+        let _ =
+            upsert_chapter_tail(&client, &settings, Path::new(&root), &chapter_id, &content).await;
     });
 }

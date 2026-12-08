@@ -1,12 +1,12 @@
 //! 作品目录存储
 //! 代码路径: kk_novel_ai/src-tauri/src/project/mod.rs
-mod digest_sanitize;
 pub mod backup;
-pub mod work_catalog;
+mod digest_sanitize;
 mod trope_merge;
+pub(crate) mod trope_styles;
 mod trope_summary;
 pub(crate) mod trope_tags;
-pub(crate) mod trope_styles;
+pub mod work_catalog;
 
 pub use digest_sanitize::sanitize_block_digest;
 pub use trope_merge::{
@@ -501,11 +501,7 @@ pub fn create_project(root: &Path, title: &str) -> AppResult<OpenedProject> {
     };
     let _ = crate::kb::ensure_character_roster();
     if crate::storage::is_storage_migrated() {
-        crate::storage::work_store::save_full_project(
-            root,
-            &project,
-            &[(chapter_id, seed)],
-        )?;
+        crate::storage::work_store::save_full_project(root, &project, &[(chapter_id, seed)])?;
         let _ = crate::storage::work_store::save_memory(root, &MemoryStore::default());
     } else {
         fs::create_dir_all(chapters_dir(root))?;
@@ -587,7 +583,10 @@ pub fn create_knowledge_base(
 }
 
 /// 将已有目录标记为知识库并写回 source
-pub fn migrate_to_knowledge_base(root: &Path, source_file: Option<&str>) -> AppResult<OpenedProject> {
+pub fn migrate_to_knowledge_base(
+    root: &Path,
+    source_file: Option<&str>,
+) -> AppResult<OpenedProject> {
     let mut opened = open_project(root)?;
     opened.project.kind = "knowledge_base".into();
     if let Some(s) = source_file {
@@ -686,7 +685,11 @@ fn recover_empty_project(root: &Path) -> NovelProject {
 
 fn roots_equal(a: &Path, b: &Path) -> bool {
     a == b
-        || a.canonicalize().ok().zip(b.canonicalize().ok()).map(|(x, y)| x == y).unwrap_or(false)
+        || a.canonicalize()
+            .ok()
+            .zip(b.canonicalize().ok())
+            .map(|(x, y)| x == y)
+            .unwrap_or(false)
 }
 
 fn use_characters_db(root: &Path) -> bool {
@@ -719,7 +722,10 @@ pub fn open_project_fs(root: &Path) -> AppResult<OpenedProject> {
     let text = fs::read_to_string(&path)?;
     let project: NovelProject = if crate::error::json_is_blank(&text) {
         let recovered = recover_empty_project(root);
-        let _ = fs::write(project_json(root), serde_json::to_string_pretty(&recovered)?);
+        let _ = fs::write(
+            project_json(root),
+            serde_json::to_string_pretty(&recovered)?,
+        );
         recovered
     } else {
         crate::error::parse_json_at(&text, &path)?
@@ -908,6 +914,95 @@ pub fn read_chapter(root: &Path, chapter_id: &str) -> AppResult<(ChapterMeta, St
     Ok((meta, content))
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ChapterSearchHit {
+    pub chapter_id: String,
+    pub title: String,
+    pub snippet: String,
+}
+
+fn escape_like(query: &str) -> String {
+    query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+fn snippet_around(content: &str, query: &str) -> String {
+    let Some(byte_idx) = content.find(query) else {
+        return content
+            .chars()
+            .take(160)
+            .collect::<String>()
+            .replace('\n', " ");
+    };
+    let before = content[..byte_idx].chars().count();
+    let total = content.chars().count();
+    let start = before.saturating_sub(50);
+    let end = (before + query.chars().count() + 70).min(total);
+    let mut out: String = content
+        .chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect();
+    out = out.replace('\n', " ").trim().to_string();
+    if start > 0 {
+        out = format!("…{out}");
+    }
+    if end < total {
+        out = format!("{out}…");
+    }
+    out
+}
+
+/// 全书章节正文 / 标题 / 章纲搜索（最多 50 条）。
+pub fn search_chapters(root: &Path, query: &str, limit: usize) -> AppResult<Vec<ChapterSearchHit>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(vec![]);
+    }
+    let limit = limit.clamp(1, 200) as i64;
+    let pattern = format!("%{}%", escape_like(query));
+    let conn = crate::storage::work_store::open_work_db(root)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, summary, content FROM chapters
+             WHERE content LIKE ?1 ESCAPE '\\'
+                OR title LIKE ?1 ESCAPE '\\'
+                OR summary LIKE ?1 ESCAPE '\\'
+             ORDER BY sort_order LIMIT ?2",
+        )
+        .map_err(|e| AppError::msg(format!("search chapters: {e}")))?;
+    let rows = stmt
+        .query_map(rusqlite::params![pattern, limit], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| AppError::msg(format!("search chapters: {e}")))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (chapter_id, title, summary, content) =
+            row.map_err(|e| AppError::msg(format!("search chapters: {e}")))?;
+        let snippet = if content.contains(query) {
+            snippet_around(&content, query)
+        } else if summary.contains(query) {
+            snippet_around(&summary, query)
+        } else {
+            title.clone()
+        };
+        out.push(ChapterSearchHit {
+            chapter_id,
+            title,
+            snippet,
+        });
+    }
+    Ok(out)
+}
+
 pub fn write_chapter(root: &Path, chapter_id: &str, content: &str) -> AppResult<()> {
     let mut opened = open_project(root)?;
     let meta = opened
@@ -949,7 +1044,13 @@ pub fn write_chapter(root: &Path, chapter_id: &str, content: &str) -> AppResult<
     if new_chars > old_chars {
         let _ = add_daily_chars(root, (new_chars - old_chars) as u64);
     }
-    let _ = crate::project_genlog::record_chapter_save(root, chapter_id, &old, content, "chapter_write");
+    let _ = crate::project_genlog::record_chapter_save(
+        root,
+        chapter_id,
+        &old,
+        content,
+        "chapter_write",
+    );
     Ok(())
 }
 
@@ -1035,10 +1136,12 @@ pub fn load_stats(root: &Path) -> AppResult<ProjectStats> {
             ..Default::default()
         });
     }
-    Ok(serde_json::from_str(&text).unwrap_or_else(|_| ProjectStats {
-        goal_chars: default_goal(),
-        ..Default::default()
-    }))
+    Ok(
+        serde_json::from_str(&text).unwrap_or_else(|_| ProjectStats {
+            goal_chars: default_goal(),
+            ..Default::default()
+        }),
+    )
 }
 
 pub fn save_stats(root: &Path, stats: &ProjectStats) -> AppResult<()> {
@@ -1068,13 +1171,104 @@ pub fn set_stats_goal(root: &Path, goal_chars: u64) -> AppResult<ProjectStats> {
     Ok(stats)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ChapterHistoryItem {
+    pub name: String,
+    pub ts: String,
+    pub bytes: u64,
+}
+
+fn chapter_history_dir(root: &Path) -> PathBuf {
+    chapters_dir(root).join(".history")
+}
+
+fn valid_chapter_history_name(chapter_id: &str, name: &str) -> bool {
+    !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains("..")
+        && name.starts_with(&format!("{chapter_id}-"))
+        && name.ends_with(".md")
+}
+
+/// 列出某章的历史快照（按文件名倒序，最新在前）。
+pub fn list_chapter_history(root: &Path, chapter_id: &str) -> AppResult<Vec<ChapterHistoryItem>> {
+    let dir = chapter_history_dir(root);
+    if !dir.exists() {
+        return Ok(vec![]);
+    }
+    let prefix = format!("{chapter_id}-");
+    let mut items = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !valid_chapter_history_name(chapter_id, &name) {
+            continue;
+        }
+        let bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        let ts = name
+            .trim_start_matches(&prefix)
+            .trim_end_matches(".md")
+            .to_string();
+        items.push(ChapterHistoryItem { name, ts, bytes });
+    }
+    items.sort_by(|a, b| b.name.cmp(&a.name));
+    Ok(items)
+}
+
+pub fn read_chapter_history(root: &Path, chapter_id: &str, name: &str) -> AppResult<String> {
+    if !valid_chapter_history_name(chapter_id, name) {
+        return Err(AppError::msg("非法历史文件名"));
+    }
+    let path = chapter_history_dir(root).join(name);
+    if !path.is_file() {
+        return Err(AppError::t("errors.chapterMissing"));
+    }
+    Ok(fs::read_to_string(path)?)
+}
+
+/// 清空某章历史快照，返回删除数量。
+pub fn clear_chapter_history(root: &Path, chapter_id: &str) -> AppResult<usize> {
+    let dir = chapter_history_dir(root);
+    if !dir.exists() {
+        return Ok(0);
+    }
+    let mut removed = 0usize;
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if valid_chapter_history_name(chapter_id, &name) && entry.path().is_file() {
+            if fs::remove_file(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
+}
+
+/// 恢复历史快照；恢复前把当前正文再压一份，避免误操作丢稿。
+pub fn restore_chapter_history(root: &Path, chapter_id: &str, name: &str) -> AppResult<()> {
+    let text = read_chapter_history(root, chapter_id, name)?;
+    let current = read_chapter(root, chapter_id)
+        .map(|(_, c)| c)
+        .unwrap_or_default();
+    if !current.trim().is_empty() {
+        let _ = push_chapter_history(root, chapter_id, &current);
+    }
+    write_chapter(root, chapter_id, &text)
+}
+
 /// AI 写入前可选落盘历史，保留最近 20 份
 pub fn push_chapter_history(root: &Path, chapter_id: &str, content: &str) -> AppResult<()> {
-    let dir = chapters_dir(root).join(".history");
+    let dir = chapter_history_dir(root);
     fs::create_dir_all(&dir)?;
-    let ts = Utc::now().format("%Y%m%d%H%M%S").to_string();
-    let name = format!("{chapter_id}-{ts}.md");
-    fs::write(dir.join(name), content)?;
+    let ts = Utc::now().format("%Y%m%d%H%M%S%3f").to_string();
+    let mut name = format!("{chapter_id}-{ts}.md");
+    let mut n = 1;
+    while dir.join(&name).exists() {
+        name = format!("{chapter_id}-{ts}-{n}.md");
+        n += 1;
+    }
+    fs::write(dir.join(&name), content)?;
     let mut files: Vec<_> = fs::read_dir(&dir)?
         .filter_map(|e| e.ok())
         .filter(|e| {
@@ -1138,7 +1332,12 @@ pub fn create_chapter(root: &Path, title: &str, summary: &str) -> AppResult<Chap
 
 pub fn delete_chapter(root: &Path, chapter_id: &str) -> AppResult<()> {
     let mut opened = open_project(root)?;
-    let Some(pos) = opened.project.chapters.iter().position(|c| c.id == chapter_id) else {
+    let Some(pos) = opened
+        .project
+        .chapters
+        .iter()
+        .position(|c| c.id == chapter_id)
+    else {
         return Err(AppError::t("errors.chapterMissing"));
     };
     let meta = opened.project.chapters.remove(pos);
@@ -1281,7 +1480,10 @@ pub fn rebuild_rolling_summary(memory: &mut MemoryStore, focus_chapter_id: Optio
                 .find(|s| &s.chapter_id == cid)
             {
                 if snapshot_usable_for_rolling(&snap.summary) {
-                    cross.push(format!("【它章】{}", clip_snapshot_for_rolling(&snap.summary)));
+                    cross.push(format!(
+                        "【它章】{}",
+                        clip_snapshot_for_rolling(&snap.summary)
+                    ));
                     continue;
                 }
             }
@@ -1292,7 +1494,10 @@ pub fn rebuild_rolling_summary(memory: &mut MemoryStore, focus_chapter_id: Optio
                 .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
             {
                 if !note.summary.trim().is_empty() {
-                    cross.push(format!("【它章】{}", clip_snapshot_for_rolling(&note.summary)));
+                    cross.push(format!(
+                        "【它章】{}",
+                        clip_snapshot_for_rolling(&note.summary)
+                    ));
                 }
             }
         }
@@ -1335,7 +1540,10 @@ pub fn rebuild_rolling_summary(memory: &mut MemoryStore, focus_chapter_id: Optio
                     dropped.chars().take(180).collect::<String>()
                 );
                 // 若仍超：直接丢掉最旧，只保最新
-                if chapter_parts.iter().map(|s| s.chars().count()).sum::<usize>()
+                if chapter_parts
+                    .iter()
+                    .map(|s| s.chars().count())
+                    .sum::<usize>()
                     + merged.chars().count()
                     > BLOCK_NOTES_BUDGET
                 {
@@ -1520,10 +1728,7 @@ fn iter_active_path_variants(blocks: &serde_json::Value) -> Vec<(String, String,
     let Some(obj) = blocks.as_object() else {
         return out;
     };
-    let format = obj
-        .get("format")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let format = obj.get("format").and_then(|v| v.as_u64()).unwrap_or(0);
     if format < 2 {
         return out;
     }
@@ -1536,7 +1741,11 @@ fn iter_active_path_variants(blocks: &serde_json::Value) -> Vec<(String, String,
         if key.is_empty() {
             return None;
         }
-        let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let text = v
+            .get("text")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
         let digest = v
             .get("digest")
             .and_then(|x| x.as_str())
@@ -1618,11 +1827,7 @@ fn collect_gen_from_array_item(
     digests: &mut std::collections::BTreeMap<String, String>,
     collect_digest: bool,
 ) {
-    let key = b
-        .get("key")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
+    let key = b.get("key").and_then(|v| v.as_str()).unwrap_or("").trim();
     if key.is_empty() {
         return;
     }
@@ -1971,7 +2176,10 @@ fn upsert_trope_list_entry(root: &Path, entry: LoreEntry) -> AppResult<LoreEntry
                 keep.content = entry.content.clone();
             }
             for k in &entry.keywords {
-                if !keep.keywords.iter().any(|x| normalize_lore_title(x) == normalize_lore_title(k))
+                if !keep
+                    .keywords
+                    .iter()
+                    .any(|x| normalize_lore_title(x) == normalize_lore_title(k))
                 {
                     keep.keywords.push(k.clone());
                 }
@@ -2010,10 +2218,7 @@ fn collect_lore_json(dir: &Path, out: &mut Vec<LoreEntry>) -> AppResult<()> {
             collect_lore_json(&path, out)?;
         } else if path.extension().and_then(|s| s.to_str()) == Some("json") {
             let text = fs::read_to_string(&path)?;
-            let name = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
+            let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if name == "tropes.json" || name == "kinks.json" {
                 out.extend(parse_lore_list_bytes(&text));
             } else if let Ok(item) = serde_json::from_str::<LoreEntry>(&text) {
@@ -2035,10 +2240,7 @@ fn collect_lore_json_files_only(dir: &Path, out: &mut Vec<LoreEntry>) -> AppResu
         if path.is_dir() {
             collect_lore_json_files_only(&path, out)?;
         } else if path.extension().and_then(|s| s.to_str()) == Some("json") {
-            let name = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
+            let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if name == "tropes.json" || name == "kinks.json" || name == "styles.json" {
                 continue;
             }
@@ -2055,9 +2257,7 @@ pub fn upsert_lore(root: &Path, mut entry: LoreEntry) -> AppResult<LoreEntry> {
     // 同步 unique 字段与 attrs.unique
     if entry.is_unique() {
         entry.unique = true;
-        entry
-            .attrs
-            .insert("unique".into(), "true".into());
+        entry.attrs.insert("unique".into(), "true".into());
     } else {
         entry.unique = false;
         entry.attrs.remove("unique");
@@ -2172,10 +2372,7 @@ pub fn delete_lore(root: &Path, lore_id: &str) -> AppResult<()> {
     let mut all = Vec::new();
     collect_lore_paths(&lore_dir(root), &mut all)?;
     for path in all {
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
         if name == "tropes.json" || name == "kinks.json" || name == "styles.json" {
             continue;
         }
@@ -2349,6 +2546,7 @@ mod tests {
 
     #[test]
     fn tropes_store_as_json_list() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("store_list");
         let a = sample_kink("真空出门", "k1");
         let b = sample_kink("憋尿", "k2");
@@ -2368,6 +2566,7 @@ mod tests {
 
     #[test]
     fn tropes_migrate_legacy_files_into_list() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("migrate_list");
         let dir = lore_dir(&root).join("kinks");
         fs::create_dir_all(&dir).unwrap();
@@ -2386,6 +2585,7 @@ mod tests {
 
     #[test]
     fn tropes_delete_from_list() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("delete_list");
         upsert_lore(&root, sample_kink("真空出门", "k1")).unwrap();
         upsert_lore(&root, sample_kink("憋尿", "k2")).unwrap();
@@ -2397,6 +2597,7 @@ mod tests {
 
     #[test]
     fn tropes_kind_switch_moves_list() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("kind_switch");
         let mut e = sample_kink("雨夜", "x1");
         e.kind = "trope".into();
@@ -2410,6 +2611,7 @@ mod tests {
 
     #[test]
     fn tropes_similar_upsert_merges_without_replacing_title() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("similar_merge");
         let mut keep = sample_kink("裙下暴露", "k1");
         keep.keywords = vec!["短裙".into(), "真空".into(), "不穿内裤".into()];
@@ -2428,6 +2630,7 @@ mod tests {
 
     #[test]
     fn tropes_id_replace_keeps_user_edit() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("id_replace");
         upsert_lore(&root, sample_kink("裙下暴露", "k1")).unwrap();
         let mut edited = sample_kink("裙下暴露改名", "k1");
@@ -2442,6 +2645,7 @@ mod tests {
 
     #[test]
     fn tropes_compact_similar_maps_dropped_id() {
+        let _legacy = crate::storage::force_legacy_storage_for_test();
         let root = tmp_lore_root("compact");
         let mut keep = sample_kink("裙下暴露", "keep");
         keep.keywords = vec!["短裙".into(), "真空".into()];
@@ -2479,6 +2683,101 @@ mod tests {
         assert!(!opened.project.title.is_empty());
         let saved = fs::read_to_string(root.join("project.json")).unwrap();
         assert!(saved.contains("hello"));
+    }
+
+    #[test]
+    fn chapter_history_lists_reads_and_rejects_traversal() {
+        let root = tmp_project_root("history");
+        push_chapter_history(&root, "ch-1", "old body").unwrap();
+        push_chapter_history(&root, "ch-1", "new body").unwrap();
+        let items = list_chapter_history(&root, "ch-1").unwrap();
+        assert_eq!(items.len(), 2);
+        let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+        assert!(names.iter().all(|n| n.starts_with("ch-1-")));
+
+        let contents: Vec<String> = items
+            .iter()
+            .map(|i| read_chapter_history(&root, "ch-1", &i.name).unwrap())
+            .collect();
+        assert!(contents.iter().any(|c| c == "old body"));
+        assert!(contents.iter().any(|c| c == "new body"));
+
+        assert!(read_chapter_history(&root, "ch-1", "../escape.md").is_err());
+        assert!(list_chapter_history(&root, "ch-2").unwrap().is_empty());
+
+        assert_eq!(clear_chapter_history(&root, "ch-1").unwrap(), 2);
+        assert!(list_chapter_history(&root, "ch-1").unwrap().is_empty());
+        assert_eq!(clear_chapter_history(&root, "ch-1").unwrap(), 0);
+    }
+
+    #[test]
+    fn chapters_search_matches_content_and_escapes_like() {
+        let root = tmp_project_root("search");
+        let mut chapters = Vec::new();
+        for (id, title) in [("ch-1", "第一章"), ("ch-2", "第二章")] {
+            chapters.push(ChapterMeta {
+                id: id.into(),
+                file: format!("{id}.md"),
+                title: title.into(),
+                title_src: String::new(),
+                summary: String::new(),
+                status: "draft".into(),
+                pov_lore_id: None,
+                focus_arc_ids: vec![],
+                must_do: String::new(),
+                must_not: String::new(),
+                reader_knows: String::new(),
+                character_knows: String::new(),
+                beats: vec![],
+                trope_ids: vec![],
+            });
+        }
+        let project = NovelProject {
+            id: "search-book".into(),
+            title: "搜索测试".into(),
+            kind: "novel".into(),
+            genre: String::new(),
+            style: String::new(),
+            book_outline: String::new(),
+            source_file: None,
+            title_src: String::new(),
+            linked_kb_roots: vec![],
+            volumes: vec![VolumeMeta {
+                id: "v1".into(),
+                title: "第一卷".into(),
+                chapter_ids: chapters.iter().map(|c| c.id.clone()).collect(),
+                arc_goal: String::new(),
+                arc_summary: String::new(),
+            }],
+            chapters: chapters.clone(),
+            outline_mindmap: None,
+            created_at: "t".into(),
+            updated_at: "t".into(),
+            trope_summary_at: None,
+            trope_summary_fingerprint: None,
+            trope_summary_dirty: false,
+            legacy_sections_collapsed: true,
+        };
+        crate::storage::work_store::save_full_project(
+            &root,
+            &project,
+            &[
+                ("ch-1".into(), "# 第一章\n\n林凡击败王虎。".into()),
+                ("ch-2".into(), "# 第二章\n\n雨夜赶路。".into()),
+            ],
+        )
+        .unwrap();
+
+        let hits = search_chapters(&root, "林凡", 20).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chapter_id, "ch-1");
+        assert!(hits[0].snippet.contains("林凡"));
+
+        let hits = search_chapters(&root, "%", 20).unwrap();
+        assert!(hits.is_empty(), "LIKE 通配符必须被转义");
+        let hits = search_chapters(&root, "第二章", 20).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chapter_id, "ch-2");
     }
 
     #[test]

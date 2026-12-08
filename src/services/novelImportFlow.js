@@ -8,7 +8,7 @@ import * as project from "./projectClient.js";
 import { scanTropesFromRoot, scanTropesQueue, isTropeScanBusy } from "./tropeScan.js";
 import { t } from "../i18n/index.js";
 
-const NOVEL_EXTS = new Set([".txt", ".md"]);
+const NOVEL_EXTS = new Set([".txt", ".md", ".epub"]);
 
 /** @param {string} path */
 export function isNovelImportPath(path) {
@@ -56,10 +56,16 @@ export async function importNovelFile(filePath, opts = {}) {
   const file = String(filePath || "").trim();
   if (!file) throw new Error(t("project.importNovelNeedFile"));
   const autoSummary = opts.autoSummary != null ? !!opts.autoSummary : importAutoSummaryEnabled();
-  const r = await project.importNovelTxt(file, opts.title || "", {
-    translateTitles: !!opts.translateTitles,
-    translateLocale: opts.translateLocale || "",
-  });
+  const isEpub = /\.epub$/i.test(file);
+  const r = isEpub
+    ? await project.importNovelEpub(file, opts.title || "", {
+        translateTitles: !!opts.translateTitles,
+        translateLocale: opts.translateLocale || "",
+      })
+    : await project.importNovelTxt(file, opts.title || "", {
+        translateTitles: !!opts.translateTitles,
+        translateLocale: opts.translateLocale || "",
+      });
   try {
     await loadSettings();
   } catch {
@@ -110,10 +116,16 @@ export async function importNovelFiles(filePaths, opts = {}) {
         current: i + 1,
         total: files.length,
       });
-      const r = await project.importNovelTxt(file, "", {
-        translateTitles: !!opts.translateTitles,
-        translateLocale: opts.translateLocale || "",
-      });
+      const isEpub = /\.epub$/i.test(file);
+      const r = isEpub
+        ? await project.importNovelEpub(file, "", {
+            translateTitles: !!opts.translateTitles,
+            translateLocale: opts.translateLocale || "",
+          })
+        : await project.importNovelTxt(file, "", {
+            translateTitles: !!opts.translateTitles,
+            translateLocale: opts.translateLocale || "",
+          });
       const root = r && r.root ? String(r.root) : "";
       if (root) {
         imported.push({

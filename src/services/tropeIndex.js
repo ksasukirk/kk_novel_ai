@@ -74,11 +74,12 @@ export async function refreshTropeIndex() {
         return appState.tropeList;
       }
       await project.ensureCharactersLink();
-      const r = await project.listLoreScoped();
+      const r = await project.listLoreScopedLiteCached();
       appState.tropeList = coalesceTropes(r || {});
       lastLoaded = { root, revision };
       return appState.tropeList;
     } catch (e) {
+      console.error("refreshTropeIndex failed:", e);
       appState.tropeList = [];
       lastLoaded = null;
       throw e;

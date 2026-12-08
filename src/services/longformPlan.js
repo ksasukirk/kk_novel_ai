@@ -136,7 +136,7 @@ export async function generateChapterContract({
     hook_type: String(data.hook_type || ""),
   };
   const saved = await saveLongformContract(root, cid, "planned", contract);
-  return saved;
+  return { ...saved, cost: Number(result && result.cost_cny) || 0 };
 }
 
 /**

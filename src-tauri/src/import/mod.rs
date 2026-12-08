@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -61,7 +61,10 @@ impl ApplyMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "none" | "" => Ok(Self::None),
             "auto" => Ok(Self::Auto),
-            other => Err(AppError::t_fmt("errors.unknownApplyMode", &[("mode", other)])),
+            other => Err(AppError::t_fmt(
+                "errors.unknownApplyMode",
+                &[("mode", other)],
+            )),
         }
     }
 }
@@ -145,7 +148,11 @@ fn cn_chapter_heading() -> &'static Regex {
 fn match_heading(line: &str) -> Option<String> {
     let t = line.trim();
     if let Some(c) = eq_heading().captures(t) {
-        let title = c.get(1).map(|m| m.as_str().trim()).unwrap_or("").to_string();
+        let title = c
+            .get(1)
+            .map(|m| m.as_str().trim())
+            .unwrap_or("")
+            .to_string();
         if !title.is_empty() {
             return Some(title);
         }
@@ -240,7 +247,8 @@ fn chapters_from_paragraph_ranges(text: &str) -> Vec<ParsedChapter> {
 
 /// 流式按行切章：优先 `===标题===`；否则「第N章」；再否则按段落大致范围切
 pub fn parse_txt_chapters(path: &Path) -> AppResult<Vec<ParsedChapter>> {
-    let file = File::open(path).map_err(|e| AppError::t_fmt("errors.openTxtFailed", &[("e", &e.to_string())]))?;
+    let file = File::open(path)
+        .map_err(|e| AppError::t_fmt("errors.openTxtFailed", &[("e", &e.to_string())]))?;
     let reader = BufReader::new(file);
     let mut chapters: Vec<ParsedChapter> = Vec::new();
     let mut cur_title: Option<String> = None;
@@ -249,7 +257,8 @@ pub fn parse_txt_chapters(path: &Path) -> AppResult<Vec<ParsedChapter>> {
     let mut all_lines: Vec<String> = Vec::new();
 
     for line in reader.lines() {
-        let line = line.map_err(|e| AppError::t_fmt("errors.readTxtFailed", &[("e", &e.to_string())]))?;
+        let line =
+            line.map_err(|e| AppError::t_fmt("errors.readTxtFailed", &[("e", &e.to_string())]))?;
         // 剥 UTF-8 BOM / CR，避免首行 `\u{feff}第一章` 匹配失败导致丢章
         let line = line
             .trim_start_matches('\u{feff}')
@@ -342,10 +351,7 @@ pub fn import_txt(root: &Path, source: &Path, title: &str) -> AppResult<ImportRe
 
     let source_s = source.to_string_lossy().to_string();
     let opened = project::create_knowledge_base(root, title, Some(&source_s))?;
-    let pairs: Vec<(String, String)> = parsed
-        .into_iter()
-        .map(|c| (c.title, c.body))
-        .collect();
+    let pairs: Vec<(String, String)> = parsed.into_iter().map(|c| (c.title, c.body)).collect();
     project::replace_all_chapters(root, &pairs)?;
 
     let _ = crate::kb::register_knowledge_base(root, title, &opened.project.id);
@@ -357,7 +363,10 @@ pub fn import_txt(root: &Path, source: &Path, title: &str) -> AppResult<ImportRe
         "kb_import_txt",
         &root.to_string_lossy(),
         "",
-        &format!("imported {count} chapters into knowledge_base from {}", source.display()),
+        &format!(
+            "imported {count} chapters into knowledge_base from {}",
+            source.display()
+        ),
         "kb",
     ));
 
@@ -454,6 +463,165 @@ fn write_imported_novel(
 }
 
 /// 作品库导入 TXT 为写作小说（kind=novel）。`translate_titles=false` 时不调用模型。
+fn decode_html_entities(text: &str) -> String {
+    let mut out = text
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&mdash;", "—")
+        .replace("&hellip;", "…");
+    static NUM: OnceLock<Regex> = OnceLock::new();
+    static HEX: OnceLock<Regex> = OnceLock::new();
+    let num = NUM.get_or_init(|| Regex::new(r"&#(\d+);").unwrap());
+    let hex = HEX.get_or_init(|| Regex::new(r"&#[xX]([0-9a-fA-F]+);").unwrap());
+    out = num
+        .replace_all(&out, |caps: &regex::Captures| {
+            caps[1]
+                .parse::<u32>()
+                .ok()
+                .and_then(char::from_u32)
+                .map(|c| c.to_string())
+                .unwrap_or_default()
+        })
+        .to_string();
+    out = hex
+        .replace_all(&out, |caps: &regex::Captures| {
+            u32::from_str_radix(&caps[1], 16)
+                .ok()
+                .and_then(char::from_u32)
+                .map(|c| c.to_string())
+                .unwrap_or_default()
+        })
+        .to_string();
+    out
+}
+
+fn epub_html_to_chapter(html: &str, entry_name: &str) -> Option<(String, String)> {
+    static SCRIPT: OnceLock<Regex> = OnceLock::new();
+    static BODY: OnceLock<Regex> = OnceLock::new();
+    static TITLE: OnceLock<Regex> = OnceLock::new();
+    static TITLE_FALLBACK: OnceLock<Regex> = OnceLock::new();
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    static TAGS: OnceLock<Regex> = OnceLock::new();
+
+    let script = SCRIPT.get_or_init(|| {
+        Regex::new(r"(?is)<script[^>]*>.*?</script>|<style[^>]*>.*?</style>").unwrap()
+    });
+    let body_re = BODY.get_or_init(|| Regex::new(r"(?is)<body[^>]*>(.*?)</body>").unwrap());
+    let title_re = TITLE.get_or_init(|| Regex::new(r"(?is)<h[1-2][^>]*>(.*?)</h[1-2]>").unwrap());
+    let title_fallback =
+        TITLE_FALLBACK.get_or_init(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap());
+    let block = BLOCK.get_or_init(|| {
+        Regex::new(r"(?i)<br\s*/?>|</(?:p|div|h[1-6]|li|tr|section|article|blockquote|td)>")
+            .unwrap()
+    });
+    let tags = TAGS.get_or_init(|| Regex::new(r"(?s)<[^>]+>").unwrap());
+
+    let cleaned = script.replace_all(html, " ");
+    let body_html = body_re
+        .captures(&cleaned)
+        .map(|c| c[1].to_string())
+        .unwrap_or_else(|| cleaned.to_string());
+    let raw_title = title_re
+        .captures(&body_html)
+        .or_else(|| title_re.captures(&cleaned))
+        .or_else(|| title_fallback.captures(&cleaned))
+        .map(|c| c[1].to_string())
+        .unwrap_or_default();
+    let title = decode_html_entities(&tags.replace_all(&raw_title, ""))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let with_breaks = block.replace_all(&body_html, "\n");
+    let no_tags = tags.replace_all(&with_breaks, "");
+    let text = decode_html_entities(&no_tags)
+        .replace('\r', "\n")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if text.chars().count() < 20 {
+        return None;
+    }
+    let lower = title.to_lowercase();
+    if lower.contains("目录") || lower.contains("contents") || lower.contains("toc") {
+        return None;
+    }
+    let fallback = Path::new(entry_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("chapter")
+        .replace('_', " ")
+        .replace('-', " ");
+    let title = if title.is_empty() { fallback } else { title };
+    Some((title, text))
+}
+
+fn extract_epub_chapters(source: &Path) -> AppResult<Vec<(String, String)>> {
+    let file = File::open(source)?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| AppError::msg(format!("打开 EPUB 失败: {e}")))?;
+    let mut entries: Vec<(String, String, String)> = Vec::new();
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| AppError::msg(format!("读取 EPUB 条目失败: {e}")))?;
+        let name = entry.name().to_string();
+        let lower = name.to_lowercase();
+        if !(lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")) {
+            continue;
+        }
+        if lower.contains("nav") || lower.contains("toc") {
+            continue;
+        }
+        let mut html = String::new();
+        entry
+            .read_to_string(&mut html)
+            .map_err(|e| AppError::msg(format!("读取 EPUB 正文失败: {e}")))?;
+        if let Some((title, body)) = epub_html_to_chapter(&html, &name) {
+            entries.push((name, title, body));
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(entries
+        .into_iter()
+        .map(|(_, title, body)| (title, body))
+        .collect())
+}
+
+/// 导入 EPUB 为写作小说：按 OPF/HTML 文件顺序拆章，复用 TXT 导入的落盘与标题翻译。
+pub async fn import_novel_epub(
+    source: &Path,
+    title: &str,
+    translate_titles: bool,
+    translate_locale: &str,
+) -> AppResult<ImportReport> {
+    if !source.is_file() {
+        return Err(AppError::t_fmt(
+            "errors.sourceFileMissing",
+            &[("path", &source.display().to_string())],
+        ));
+    }
+    let chapters = extract_epub_chapters(source)?;
+    if chapters.is_empty() {
+        return Err(AppError::msg("EPUB 中没有找到可导入的正文"));
+    }
+    let tmp = std::env::temp_dir().join(format!("kk_epub_import_{}.txt", Uuid::new_v4()));
+    let mut txt = String::new();
+    for (title, body) in &chapters {
+        txt.push_str(&format!("=== {} ===\n\n{}\n\n", title, body));
+    }
+    fs::write(&tmp, txt)?;
+    let result = import_novel_txt(&tmp, title, translate_titles, translate_locale).await;
+    let _ = fs::remove_file(&tmp);
+    result
+}
+
 pub async fn import_novel_txt(
     source: &Path,
     title: &str,
@@ -736,16 +904,15 @@ async fn call_lore_extract(
         settings,
     );
     let cleaned = strip_json_fence(&raw.text);
-    serde_json::from_str(&cleaned)
-        .map_err(|e| {
-            AppError::t_fmt(
-                "errors.loreExtractJsonFailed",
-                &[
-                    ("e", &e.to_string()),
-                    ("preview", &raw.text.chars().take(200).collect::<String>()),
-                ],
-            )
-        })
+    serde_json::from_str(&cleaned).map_err(|e| {
+        AppError::t_fmt(
+            "errors.loreExtractJsonFailed",
+            &[
+                ("e", &e.to_string()),
+                ("preview", &raw.text.chars().take(200).collect::<String>()),
+            ],
+        )
+    })
 }
 
 fn merge_entity_into_lore(
@@ -833,15 +1000,15 @@ fn merge_entity_into_lore(
     entry
 }
 
-fn extract_to_story_patch(
-    extracted: &Value,
-    chapter_id: &str,
-    index: &AliasIndex,
-) -> Value {
+fn extract_to_story_patch(extracted: &Value, chapter_id: &str, index: &AliasIndex) -> Value {
     let mut facts = Vec::new();
     if let Some(arr) = extracted.get("facts").and_then(|v| v.as_array()) {
         for f in arr {
-            let text = f.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let text = f
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if text.is_empty() {
                 continue;
             }
@@ -875,7 +1042,11 @@ fn extract_to_story_patch(
     let mut events = Vec::new();
     if let Some(arr) = extracted.get("events").and_then(|v| v.as_array()) {
         for e in arr {
-            let title = e.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = e
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if title.is_empty() {
                 continue;
             }
@@ -904,8 +1075,16 @@ fn extract_to_story_patch(
     let mut edges = Vec::new();
     if let Some(arr) = extracted.get("edges").and_then(|v| v.as_array()) {
         for e in arr {
-            let from_n = e.get("from").or_else(|| e.get("from_id")).and_then(|v| v.as_str()).unwrap_or("");
-            let to_n = e.get("to").or_else(|| e.get("to_id")).and_then(|v| v.as_str()).unwrap_or("");
+            let from_n = e
+                .get("from")
+                .or_else(|| e.get("from_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let to_n = e
+                .get("to")
+                .or_else(|| e.get("to_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             let from_id = index.resolve(from_n).unwrap_or_else(|| from_n.to_string());
             let to_id = index.resolve(to_n).unwrap_or_else(|| to_n.to_string());
             if from_id.is_empty() || to_id.is_empty() {
@@ -927,7 +1106,11 @@ fn extract_to_story_patch(
     let mut arcs = Vec::new();
     if let Some(arr) = extracted.get("arcs").and_then(|v| v.as_array()) {
         for a in arr {
-            let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = a
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if title.is_empty() {
                 continue;
             }
@@ -956,7 +1139,11 @@ fn extract_to_story_patch(
     let mut promises = Vec::new();
     if let Some(arr) = extracted.get("promises").and_then(|v| v.as_array()) {
         for p in arr {
-            let text = p.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let text = p
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if text.is_empty() {
                 continue;
             }
@@ -989,7 +1176,11 @@ fn apply_chapter_extract(
     // First pass: register / upsert entities so edges can resolve
     if let Some(entities) = extracted.get("entities").and_then(|v| v.as_array()) {
         for ent in entities {
-            let title = ent.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let title = ent
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             if title.is_empty() {
                 continue;
             }
@@ -1028,26 +1219,16 @@ fn apply_chapter_extract(
                 .cloned()
                 .unwrap_or_default();
 
-            let existing_id = index.resolve(title).or_else(|| {
-                aliases.iter().find_map(|a| index.resolve(a))
-            });
+            let existing_id = index
+                .resolve(title)
+                .or_else(|| aliases.iter().find_map(|a| index.resolve(a)));
             let existing = if let Some(id) = &existing_id {
-                project::list_lore(root)?
-                    .into_iter()
-                    .find(|e| &e.id == id)
+                project::list_lore(root)?.into_iter().find(|e| &e.id == id)
             } else {
                 None
             };
             let entry = merge_entity_into_lore(
-                existing,
-                kind,
-                title,
-                &aliases,
-                content,
-                &keywords,
-                &attrs,
-                &links,
-                index,
+                existing, kind, title, &aliases, content, &keywords, &attrs, &links, index,
             );
             let saved = project::upsert_lore(root, entry)?;
             index.register(&saved.title, &saved.id, &aliases);
@@ -1339,33 +1520,33 @@ pub async fn distill_range(
             target_chapters: None,
             plan_json: None,
         };
-        let sync_patch = match writing::run_writing(&client, &settings, &sync_req, None, |_| {}).await
-        {
-            Ok(out) => {
-                let mut entry = genlog::make_entry_full(
-                    &sync_req.task,
-                    &sync_req.project_root,
-                    &sync_req.chapter_id,
-                    &out.raw_text,
-                    &out.text,
-                    "import",
-                    out.truncated,
-                    &out.model_used,
-                    &sync_req.instruction,
-                    &out.prompt_messages,
-                    Some(out.usage.clone()),
-                    &settings,
-                );
-                entry.context_sources = serde_json::to_value(&out.context_sources).ok();
-                let _ = genlog::append_log(&entry);
-                let cleaned = strip_json_fence(&out.text);
-                serde_json::from_str::<Value>(&cleaned).ok()
-            }
-            Err(e) => {
-                eprintln!("[import distill] story_sync failed {chap_no}: {e}");
-                None
-            }
-        };
+        let sync_patch =
+            match writing::run_writing(&client, &settings, &sync_req, None, |_| {}).await {
+                Ok(out) => {
+                    let mut entry = genlog::make_entry_full(
+                        &sync_req.task,
+                        &sync_req.project_root,
+                        &sync_req.chapter_id,
+                        &out.raw_text,
+                        &out.text,
+                        "import",
+                        out.truncated,
+                        &out.model_used,
+                        &sync_req.instruction,
+                        &out.prompt_messages,
+                        Some(out.usage.clone()),
+                        &settings,
+                    );
+                    entry.context_sources = serde_json::to_value(&out.context_sources).ok();
+                    let _ = genlog::append_log(&entry);
+                    let cleaned = strip_json_fence(&out.text);
+                    serde_json::from_str::<Value>(&cleaned).ok()
+                }
+                Err(e) => {
+                    eprintln!("[import distill] story_sync failed {chap_no}: {e}");
+                    None
+                }
+            };
 
         let doc = json!({
             "ok": true,
@@ -1512,10 +1693,7 @@ pub fn apply_pending_job(root: &Path, job_id: &str) -> AppResult<Value> {
             if doc.get("ok").and_then(|v| v.as_bool()) != Some(true) {
                 continue;
             }
-            let chapter_id = doc
-                .get("chapter_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let chapter_id = doc.get("chapter_id").and_then(|v| v.as_str()).unwrap_or("");
             if chapter_id.is_empty() {
                 continue;
             }
@@ -1557,7 +1735,12 @@ fn trope_key(title: &str) -> String {
     project::normalize_lore_title(title)
 }
 
-fn find_existing_trope(root: &Path, title: &str, keywords: &[String], kind: &str) -> AppResult<Option<LoreEntry>> {
+fn find_existing_trope(
+    root: &Path,
+    title: &str,
+    keywords: &[String],
+    kind: &str,
+) -> AppResult<Option<LoreEntry>> {
     let list = project::list_lore(root)?;
     Ok(project::find_similar_trope(&list, title, keywords, kind).cloned())
 }
@@ -1602,11 +1785,15 @@ pub fn upsert_trope_entry(
     };
     let evidence = draft.evidence.trim();
     if !evidence.is_empty() {
-        incoming.attrs.insert("evidence".into(), evidence.to_string());
+        incoming
+            .attrs
+            .insert("evidence".into(), evidence.to_string());
     }
     let title_en = draft.title_en.trim();
     if !title_en.is_empty() {
-        incoming.attrs.insert("title_en".into(), title_en.to_string());
+        incoming
+            .attrs
+            .insert("title_en".into(), title_en.to_string());
         if !incoming
             .keywords
             .iter()
@@ -1638,7 +1825,11 @@ pub fn upsert_trope_entry(
         project::merge_trope_lore(&keep, &incoming)
     } else {
         incoming.id = Uuid::new_v4().to_string();
-        if !incoming.keywords.iter().any(|x| trope_key(x) == trope_key(title)) {
+        if !incoming
+            .keywords
+            .iter()
+            .any(|x| trope_key(x) == trope_key(title))
+        {
             incoming.keywords.push(title.to_string());
         }
         incoming
@@ -1863,7 +2054,13 @@ fn tropes_scan_progress_json(
     })
 }
 
-fn apply_usage_to_scan_report(report: &mut TropesScanReport, usage: &TokenUsage, calls: u64, cost_cny: f64, model_used: &str) {
+fn apply_usage_to_scan_report(
+    report: &mut TropesScanReport,
+    usage: &TokenUsage,
+    calls: u64,
+    cost_cny: f64,
+    model_used: &str,
+) {
     report.prompt_tokens = usage.prompt_tokens;
     report.completion_tokens = usage.completion_tokens;
     report.total_tokens = usage.total_tokens;
@@ -2026,7 +2223,20 @@ pub async fn tropes_scan_range(
         ));
     };
 
-    emit(0, "", 0, 0, 0, 0, 0, 0, &acc_usage, acc_calls, acc_cost, &last_model);
+    emit(
+        0,
+        "",
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        &acc_usage,
+        acc_calls,
+        acc_cost,
+        &last_model,
+    );
 
     let known_tropes_snapshot = Some(writing::format_known_tropes_compact(
         &crate::kb::list_trope_library_entries(),
@@ -2112,7 +2322,8 @@ pub async fn tropes_scan_range(
                 known_tropes_snapshot: known_tropes_snapshot.clone(),
                 ..Default::default()
             };
-            match writing::run_writing(&client, &settings, &req, Some(cancel.clone()), |_| {}).await {
+            match writing::run_writing(&client, &settings, &req, Some(cancel.clone()), |_| {}).await
+            {
                 Ok(out) => {
                     chapter_ok = true;
                     let instruction = format!(
@@ -2155,9 +2366,10 @@ pub async fn tropes_scan_range(
                                 }
                             }
                             Err(e) => {
-                                report
-                                    .failed
-                                    .push(format!("{}.{}: upsert {} {e}", ch.chap_no, ci, draft.title));
+                                report.failed.push(format!(
+                                    "{}.{}: upsert {} {e}",
+                                    ch.chap_no, ci, draft.title
+                                ));
                             }
                         }
                     }
@@ -2257,12 +2469,14 @@ mod tests {
     /// 首行带 UTF-8 BOM 时仍识别「第一章」，不丢开头正文
     #[test]
     fn parse_cn_chapter_with_bom_keeps_first() {
-        let path = write_tmp(
-            "bom_chap.txt",
-            "\u{feff}第一章\n\n正文\n\n第六章\n\n后文\n",
-        );
+        let path = write_tmp("bom_chap.txt", "\u{feff}第一章\n\n正文\n\n第六章\n\n后文\n");
         let ch = parse_txt_chapters(&path).unwrap();
-        assert_eq!(ch.len(), 2, "got {:?}", ch.iter().map(|c| &c.title).collect::<Vec<_>>());
+        assert_eq!(
+            ch.len(),
+            2,
+            "got {:?}",
+            ch.iter().map(|c| &c.title).collect::<Vec<_>>()
+        );
         assert_eq!(ch[0].title, "第一章");
         assert!(ch[0].body.contains("正文"), "body={:?}", ch[0].body);
         assert_eq!(ch[1].title, "第六章");
@@ -2333,7 +2547,11 @@ mod tests {
     fn chunk_prose_splits_over_hard() {
         let text = "乙".repeat(9000);
         let chunks = chunk_prose(&text);
-        assert!(chunks.len() >= 2, "9000 chars should split, got {}", chunks.len());
+        assert!(
+            chunks.len() >= 2,
+            "9000 chars should split, got {}",
+            chunks.len()
+        );
         assert!(chunks.iter().all(|c| c.chars().count() <= 8000));
     }
 
@@ -2393,7 +2611,8 @@ mod tests {
         assert_eq!(opened.project.chapters.len(), 2);
         assert_eq!(opened.project.chapters[0].title, "Alpha");
         assert!(opened.project.chapters[0].title_src.is_empty());
-        let (_meta, body) = crate::project::read_chapter(&root, &opened.project.chapters[0].id).unwrap();
+        let (_meta, body) =
+            crate::project::read_chapter(&root, &opened.project.chapters[0].id).unwrap();
         assert!(body.contains("body a"));
         let _ = fs::remove_dir_all(&root);
     }
@@ -2427,5 +2646,28 @@ mod tests {
         assert_eq!(tropes_scan_pct(0, 0, 1, 4), 25);
         assert_eq!(tropes_scan_pct(2, 8, 1, 4), 25);
         assert_eq!(tropes_scan_pct(8, 8, 4, 4), 100);
+    }
+
+    #[test]
+    fn epub_html_to_chapter_extracts_title_and_text() {
+        let html = r#"<html><head><title>Book</title></head><body>
+            <h1>第一章 雨夜</h1>
+            <p>林凡推门而入。</p>
+            <p>雨声盖住了脚步。</p>
+        </body></html>"#;
+        let (title, body) = epub_html_to_chapter(html, "chapter-1.xhtml").unwrap();
+        assert_eq!(title, "第一章 雨夜");
+        assert!(body.contains("林凡推门而入"));
+        assert!(body.contains("雨声盖住了脚步"));
+        assert!(!body.contains("<p>"));
+    }
+
+    #[test]
+    fn epub_html_skips_toc_and_short_entries() {
+        let toc = r#"<html><body><nav><h1>目录</h1></nav></body></html>"#;
+        assert!(epub_html_to_chapter(toc, "nav.xhtml").is_none());
+
+        let short = r#"<html><body><h1>起点</h1><p>短</p></body></html>"#;
+        assert!(epub_html_to_chapter(short, "c1.xhtml").is_none());
     }
 }

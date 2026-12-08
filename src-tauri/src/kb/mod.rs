@@ -2,7 +2,7 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/kb/mod.rs
 
 use crate::error::{AppError, AppResult};
-use crate::paths::{kb_registry_path, universal_kb_dir, character_roster_dir, trope_library_dir};
+use crate::paths::{character_roster_dir, kb_registry_path, trope_library_dir, universal_kb_dir};
 use crate::project::{self, LoreSource, NovelProject};
 use crate::story;
 use chrono::Utc;
@@ -407,7 +407,11 @@ pub fn list_trope_library_entries_lite() -> Vec<project::LoreEntry> {
     let mut out = Vec::new();
     for kind in ["trope", "kink", "style"] {
         if let Ok(items) = project::read_lore_kind_list(&root, kind) {
-            out.extend(items.into_iter().filter(|e| project::is_trope_kind(&e.kind)));
+            out.extend(
+                items
+                    .into_iter()
+                    .filter(|e| project::is_trope_kind(&e.kind)),
+            );
         }
     }
     out
@@ -466,9 +470,7 @@ pub fn sync_to_universal(novel_root: &Path) -> AppResult<Value> {
     let novel = project::open_project(novel_root)?;
     if novel.project.kind != "knowledge_base" && novel.project.kind != "universal" {
         // 允许 migrate 前强制 sync：若无 kind 也当作 KB 源
-        if novel.project.kind != "novel" {
-            /* ok */
-        }
+        if novel.project.kind != "novel" { /* ok */ }
     }
     if novel.project.kind == "universal" {
         return Err(AppError::t("errors.cannotSyncUniversalToSelf"));
@@ -506,12 +508,8 @@ pub fn sync_to_universal(novel_root: &Path) -> AppResult<Value> {
             local_id: entry.id.clone(),
         }];
         // attrs 带来源书名便于过滤
-        remote
-            .attrs
-            .insert("_source_kb".into(), kb_title.clone());
-        remote
-            .attrs
-            .insert("_source_kb_id".into(), kb_id.clone());
+        remote.attrs.insert("_source_kb".into(), kb_title.clone());
+        remote.attrs.insert("_source_kb_id".into(), kb_id.clone());
         project::upsert_lore(&uni.root, remote)?;
         sources_index[&uid] = json!([{
             "novel_kb_id": kb_id,
@@ -685,7 +683,9 @@ mod tests {
     }
 
     fn tmp_pair(name: &str) -> (PathBuf, PathBuf) {
-        let base = std::env::temp_dir().join("kk_novel_trope_lib_test").join(name);
+        let base = std::env::temp_dir()
+            .join("kk_novel_trope_lib_test")
+            .join(name);
         let _ = fs::remove_dir_all(&base);
         let src = base.join("roster");
         let dest = base.join("library");

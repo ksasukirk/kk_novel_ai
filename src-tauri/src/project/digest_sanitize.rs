@@ -61,13 +61,7 @@ pub fn sanitize_block_digest(text: &str) -> String {
         let titled: String = lower
             .chars()
             .enumerate()
-            .map(|(i, c)| {
-                if i == 0 {
-                    c.to_ascii_uppercase()
-                } else {
-                    c
-                }
-            })
+            .map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c })
             .collect();
         if titled != *term && titled != lower {
             out = out.replace(&titled, "");

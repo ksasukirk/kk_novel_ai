@@ -68,7 +68,8 @@ pub fn runtime_root_dir() -> AppResult<PathBuf> {
             return Ok(parent.to_path_buf());
         }
     }
-    std::env::current_dir().map_err(|e| AppError::t_fmt("errors.cannotResolveCwd", &[("e", &e.to_string())]))
+    std::env::current_dir()
+        .map_err(|e| AppError::t_fmt("errors.cannotResolveCwd", &[("e", &e.to_string())]))
 }
 
 /// 默认小说库
@@ -113,9 +114,9 @@ pub fn sanitize_folder_name(title: &str) -> String {
         // Windows 保留名兜底
         let upper = s.to_ascii_uppercase();
         match upper.as_str() {
-            "CON" | "PRN" | "AUX" | "NUL"
-            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
-            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9" => {
+            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6"
+            | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6"
+            | "LPT7" | "LPT8" | "LPT9" => {
                 format!("_{s}")
             }
             _ => s,
@@ -140,7 +141,10 @@ pub fn allocate_novel_folder(title: &str) -> AppResult<PathBuf> {
     }
     Err(AppError::t_fmt(
         "errors.cannotAllocateFolder",
-        &[("root", &root.display().to_string()), ("baseName", &base_name)],
+        &[
+            ("root", &root.display().to_string()),
+            ("baseName", &base_name),
+        ],
     ))
 }
 
@@ -178,16 +182,15 @@ fn try_folder_names_in_parent(
     }
     Err(AppError::t_fmt(
         "errors.cannotAllocateFolder",
-        &[("root", &parent.display().to_string()), ("baseName", base_name)],
+        &[
+            ("root", &parent.display().to_string()),
+            ("baseName", base_name),
+        ],
     ))
 }
 
 /// 在指定父目录下按书名分配文件夹路径；`current` 为当前作品目录（可占用同名路径）
-pub fn allocate_folder_in_parent(
-    parent: &Path,
-    title: &str,
-    current: &Path,
-) -> AppResult<PathBuf> {
+pub fn allocate_folder_in_parent(parent: &Path, title: &str, current: &Path) -> AppResult<PathBuf> {
     let base_name = sanitize_folder_name(title);
     try_folder_names_in_parent(parent, &base_name, current)
 }
@@ -206,10 +209,8 @@ mod tests {
 
     #[test]
     fn is_project_root_matches_sqlite_or_json() {
-        let dir = std::env::temp_dir().join(format!(
-            "kk_novel_ai_paths_root_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("kk_novel_ai_paths_root_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert!(!is_project_root(&dir));

@@ -2,8 +2,8 @@
 //! 代码路径: kk_novel_ai/src-tauri/src/project/trope_tags.rs
 
 pub const CANON_TAGS: &[&str] = &[
-    "暴露", "公开", "后庭", "口交", "性交", "排泄", "体罚", "羞耻", "束缚", "控制",
-    "群戏", "道具", "体液", "禁忌", "撞见", "秘密",
+    "暴露", "公开", "后庭", "口交", "性交", "排泄", "体罚", "羞耻", "束缚", "控制", "群戏", "道具",
+    "体液", "禁忌", "撞见", "秘密",
 ];
 
 const ALIASES: &[(&str, &str)] = &[
@@ -78,12 +78,10 @@ pub fn normalize_tag(raw: &str) -> String {
 }
 
 fn split_raw(raw: &str) -> Vec<String> {
-    raw.split(|c: char| {
-        matches!(c, ',' | '，' | '、' | ';' | '；' | '/' | '|')
-    })
-    .map(|s| s.trim().to_string())
-    .filter(|s| !s.is_empty())
-    .collect()
+    raw.split(|c: char| matches!(c, ',' | '，' | '、' | ';' | '；' | '/' | '|'))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// 白名单排序后的规范标签

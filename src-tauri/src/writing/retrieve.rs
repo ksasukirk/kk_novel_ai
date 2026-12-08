@@ -37,7 +37,11 @@ fn keyword_score(entry: &LoreEntry, query_lower: &str) -> f32 {
 }
 
 /// ?????????????
-pub fn retrieve_lore<'a>(entries: &'a [LoreEntry], query: &str, top_k: usize) -> Vec<&'a LoreEntry> {
+pub fn retrieve_lore<'a>(
+    entries: &'a [LoreEntry],
+    query: &str,
+    top_k: usize,
+) -> Vec<&'a LoreEntry> {
     retrieve_lore_hybrid(entries, query, top_k, None)
 }
 

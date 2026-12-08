@@ -18,6 +18,7 @@ import {
   fontPresetLabel,
 } from "../utils/editorTypography.js";
 import { isMobileUx } from "../utils/platform.js";
+import { saveUiMode } from "../utils/layoutPrefs.js";
 import { useToastError } from "../services/toast.js";
 import {
   DEEPSEEK_OFFICIAL_PRICES,
@@ -513,6 +514,10 @@ async function onRebuildRag() {
     error.value = String(e.message || e);
   }
 }
+function setUiMode(mode) {
+  appState.uiMode = mode === "full" ? "full" : "longform";
+  saveUiMode(appState.uiMode);
+}
 </script>
 
 <template>
@@ -555,6 +560,27 @@ async function onRebuildRag() {
           <option v-for="loc in UI_LOCALES" :key="'w-' + loc.id" :value="loc.id">{{ loc.native }}</option>
         </select>
       </div>
+    </div>
+
+    <h2 class="panel-sub">{{ $t("settings.uiModeTitle") }}</h2>
+    <p class="muted">{{ $t("settings.uiModeHint") }}</p>
+    <div class="actions">
+      <button
+        type="button"
+        class="app-btn"
+        :class="{ 'app-btn-primary': appState.uiMode !== 'full' }"
+        @click="setUiMode('longform')"
+      >
+        {{ $t("settings.uiModeLongform") }}
+      </button>
+      <button
+        type="button"
+        class="app-btn"
+        :class="{ 'app-btn-primary': appState.uiMode === 'full' }"
+        @click="setUiMode('full')"
+      >
+        {{ $t("settings.uiModeFull") }}
+      </button>
     </div>
 
     <h2 class="panel-sub">{{ $t("settings.about") }}</h2>

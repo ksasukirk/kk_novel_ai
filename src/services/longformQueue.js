@@ -10,6 +10,16 @@ import { listLongformContracts, getLongformConfig } from "./longformClient.js";
 import { writeChapterFromContract } from "./longformChapter.js";
 import { t } from "../i18n/index.js";
 
+const QUEUE_STORAGE_KEY = "kk_longform_queue_v1";
+
+/** 上次被中断的队列（刷新/崩溃后恢复入口） */
+export const longformQueueRestore = reactive({
+  available: false,
+  chapterIds: [],
+});
+
+let queueChapterIds = [];
+
 export const longformQueueState = reactive({
   running: false,
   paused: false,
@@ -53,6 +63,60 @@ function pushLog(row) {
   if (longformQueueState.log.length > 200) longformQueueState.log.pop();
 }
 
+function persistQueue() {
+  try {
+    if (!longformQueueState.running && !longformQueueState.paused) return;
+    localStorage.setItem(
+      QUEUE_STORAGE_KEY,
+      JSON.stringify({
+        running: longformQueueState.running,
+        paused: longformQueueState.paused,
+        chapterIds: queueChapterIds,
+        total: longformQueueState.total,
+        done: longformQueueState.done,
+        failed: longformQueueState.failed,
+        skipped: longformQueueState.skipped,
+        costCny: longformQueueState.costCny,
+        budgetCny: longformQueueState.budgetCny,
+        updatedAt: Date.now(),
+      })
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+function clearPersistedQueue() {
+  try {
+    localStorage.removeItem(QUEUE_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function loadPersistedQueue() {
+  try {
+    const raw = localStorage.getItem(QUEUE_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!saved || !Array.isArray(saved.chapterIds) || !saved.chapterIds.length) return;
+    if (!saved.running && !saved.paused) return;
+    longformQueueRestore.available = true;
+    longformQueueRestore.chapterIds = saved.chapterIds;
+    longformQueueState.total = Number(saved.total) || saved.chapterIds.length;
+    longformQueueState.done = Number(saved.done) || 0;
+    longformQueueState.failed = Number(saved.failed) || 0;
+    longformQueueState.skipped = Number(saved.skipped) || 0;
+    longformQueueState.costCny = Number(saved.costCny) || 0;
+    longformQueueState.budgetCny = Number(saved.budgetCny) || 0;
+    longformQueueState.message = t("longform.queueInterrupted");
+  } catch {
+    /* ignore */
+  }
+}
+
+loadPersistedQueue();
+
 function titleOf(chapterId) {
   const ch = ((appState.project && appState.project.chapters) || []).find(
     (c) => c.id === chapterId
@@ -67,21 +131,30 @@ async function waitWhilePaused() {
 }
 
 export function pauseLongformQueue() {
-  if (longformQueueState.running) longformQueueState.paused = true;
+  if (longformQueueState.running) {
+    longformQueueState.paused = true;
+    persistQueue();
+  }
 }
 
 export function resumeLongformQueue() {
   longformQueueState.paused = false;
+  persistQueue();
 }
 
 export function cancelLongformQueue() {
   longformQueueState.cancelled = true;
+  persistQueue();
 }
 
 /**
- * @param {{ limit?: number, continueOnError?: boolean }} opts
+ * @param {{ limit?: number, continueOnError?: boolean, chapterIds?: string[] }} opts
  */
-export async function startLongformQueue({ limit = 5, continueOnError = true } = {}) {
+export async function startLongformQueue({
+  limit = 5,
+  continueOnError = true,
+  chapterIds = null,
+} = {}) {
   if (longformQueueState.running) {
     throw new Error(t("longform.queueRunning"));
   }
@@ -91,16 +164,32 @@ export async function startLongformQueue({ limit = 5, continueOnError = true } =
   const contracts = await listLongformContracts(root);
   const config = await getLongformConfig(root).catch(() => null);
   const budget = Number(config && config.budget_cny) || 0;
-  const pending = contracts.filter((row) => row.status !== "committed");
-  const selected = pending.slice(0, Math.max(1, Number(limit) || 1));
+  let selected;
+  if (Array.isArray(chapterIds) && chapterIds.length) {
+    const byId = new Map(contracts.map((row) => [row.chapter_id, row]));
+    selected = chapterIds
+      .map((id) => byId.get(id))
+      .filter(Boolean)
+      .filter((row) => row.status !== "committed");
+  } else {
+    const pending = contracts.filter((row) => row.status !== "committed");
+    selected = pending.slice(0, Math.max(1, Number(limit) || 1));
+  }
   if (!selected.length) {
+    clearPersistedQueue();
+    longformQueueRestore.available = false;
+    longformQueueRestore.chapterIds = [];
     throw new Error(t("longform.queueEmpty"));
   }
 
   resetQueue();
+  queueChapterIds = selected.map((row) => row.chapter_id);
+  longformQueueRestore.available = false;
+  longformQueueRestore.chapterIds = [];
   longformQueueState.running = true;
   longformQueueState.total = selected.length;
   longformQueueState.budgetCny = budget;
+  persistQueue();
 
   try {
     let budgetStopped = false;
@@ -185,6 +274,7 @@ export async function startLongformQueue({ limit = 5, continueOnError = true } =
         });
         if (!continueOnError) break;
       }
+      persistQueue();
       await sleep(200);
     }
     longformQueueState.message = longformQueueState.cancelled
@@ -203,5 +293,7 @@ export async function startLongformQueue({ limit = 5, continueOnError = true } =
     longformQueueState.paused = false;
     longformQueueState.currentChapterId = "";
     longformQueueState.currentTitle = "";
+    queueChapterIds = [];
+    clearPersistedQueue();
   }
 }

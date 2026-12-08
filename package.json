@@ -1,7 +1,7 @@
 {
   "name": "kk_novel_ai",
   "private": true,
-  "version": "0.2.79",
+  "version": "0.2.80",
   "author": "kk",
   "type": "module",
   "scripts": {
@@ -16,6 +16,10 @@
     "android:build": "tauri android build --apk",
     "android:bootstrap": "python build_android.py --bootstrap-only",
     "android:release": "python build_android.py --no-bump",
+    "check": "npm run check:i18n && npm run check:version && npm run check:prompts",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "check:version": "node scripts/check-version.mjs",
+    "check:prompts": "node scripts/check-prompts.mjs --strict",
     "build:all": "python build.py --platform all",
     "build:windows": "python build.py --platform windows --no-bump",
     "build:android": "python build.py --platform android --no-bump"

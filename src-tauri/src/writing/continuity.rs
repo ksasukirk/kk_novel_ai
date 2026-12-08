@@ -51,10 +51,7 @@ pub fn take_tail_at_boundary(text: &str, max_chars: usize) -> String {
 }
 
 fn compact_prefix(s: &str, n: usize) -> String {
-    s.chars()
-        .filter(|c| !c.is_whitespace())
-        .take(n)
-        .collect()
+    s.chars().filter(|c| !c.is_whitespace()).take(n).collect()
 }
 
 /// 模型把整章正文当「摘要」交回，或明显超长。
@@ -73,7 +70,11 @@ pub fn chapter_summary_is_dump(summary: &str, source: &str) -> bool {
     if a.chars().count() >= 24 && a == b {
         return true;
     }
-    let src_head: String = src.chars().filter(|c| !c.is_whitespace()).take(36).collect();
+    let src_head: String = src
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(36)
+        .collect();
     if src_head.chars().count() >= 28 && compact_prefix(sum, 200).contains(&src_head) {
         return true;
     }
@@ -396,10 +397,7 @@ pub fn force_include_named_lore<'a>(
         if !query.contains(title) && (short.is_empty() || !query.contains(short)) {
             continue;
         }
-        if lore
-            .iter()
-            .any(|x| x.id == e.id || x.title.trim() == title)
-        {
+        if lore.iter().any(|x| x.id == e.id || x.title.trim() == title) {
             continue;
         }
         lore.push(e);
@@ -486,7 +484,9 @@ mod tests {
     #[test]
     fn dump_placeholder_detected() {
         assert!(is_dump_placeholder(DUMP_PLACEHOLDER));
-        assert!(!is_dump_placeholder("第三天早晨客厅鞋跟插入，结束后去洗澡。"));
+        assert!(!is_dump_placeholder(
+            "第三天早晨客厅鞋跟插入，结束后去洗澡。"
+        ));
     }
 
     #[test]
@@ -518,7 +518,10 @@ mod tests {
         let out = character_voice_lock(&[&card], "乐乐在操场");
         assert!(out.contains("嘴硬心软"), "{out}");
         assert!(out.contains("校服短裙"), "{out}");
-        assert!(!out.contains("成年表妹"), "must not inject builtin persona: {out}");
+        assert!(
+            !out.contains("成年表妹"),
+            "must not inject builtin persona: {out}"
+        );
     }
 
     #[test]
@@ -532,7 +535,10 @@ mod tests {
             include_str!("../../prompts/ja/continue_chapter_cache.md"),
         ] {
             assert!(!p.contains("乐乐"), "built-in persona leaked into prompt");
-            assert!(!p.contains("成年表妹"), "built-in persona leaked into prompt");
+            assert!(
+                !p.contains("成年表妹"),
+                "built-in persona leaked into prompt"
+            );
         }
     }
 

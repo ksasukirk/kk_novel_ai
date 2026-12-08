@@ -38,7 +38,7 @@ export async function refreshCharacterNameIndex() {
   loading = (async () => {
     try {
       await project.ensureCharactersLink();
-      const r = await project.listLoreScoped();
+      const r = await project.listLoreScopedLiteCached();
       const list = coalesceCharacters(r || {});
       const { terms, byId } = buildCharacterNameIndex(list);
       appState.characterList = list;
@@ -47,6 +47,7 @@ export async function refreshCharacterNameIndex() {
       lastLoaded = { root, revision };
       return { list, terms, byId };
     } catch (e) {
+      console.error("refreshCharacterNameIndex failed:", e);
       appState.characterList = [];
       appState.characterNameTerms = [];
       appState.characterById = {};

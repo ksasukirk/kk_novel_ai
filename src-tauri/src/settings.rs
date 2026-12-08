@@ -594,9 +594,7 @@ impl AppSettings {
     }
 
     fn path_key(p: &str) -> String {
-        p.replace('\\', "/")
-            .trim_end_matches('/')
-            .to_lowercase()
+        p.replace('\\', "/").trim_end_matches('/').to_lowercase()
     }
 
     /// 作品目录重命名后，把最近列表里的旧路径换成新路径（路径大小写/斜杠不敏感）

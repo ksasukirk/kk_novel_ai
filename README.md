@@ -6,12 +6,14 @@
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | `0.2.46`（`package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json` 同步） |
+| 当前版本 | `0.2.79`（`package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json` 同步；`0.2.80` 收尾中） |
 | 标识符 | `com.kk.kk-novel-ai` |
 | 仓库 | [https://github.com/ksasukirk/kk_novel_ai](https://github.com/ksasukirk/kk_novel_ai) |
 | 作者 | kk |
 
-文档：模块分析 [`docs/project-analysis.md`](docs/project-analysis.md) · 里程碑 [`docs/todo.md`](docs/todo.md) · 模型与 CLI [`docs/lmstudio.md`](docs/lmstudio.md)
+文档：当前 TODO [`docs/todo-0.2.80.md`](docs/todo-0.2.80.md) · 模块分析 [`docs/project-analysis-0.2.78.md`](docs/project-analysis-0.2.78.md) · 里程碑 [`docs/todo.md`](docs/todo.md) · 模型与 CLI [`docs/lmstudio.md`](docs/lmstudio.md) · 变更 [`CHANGELOG.md`](CHANGELOG.md)
+
+**0.2.80 收尾中**：侧栏新增「长篇 / 完整」两种界面模式；规划、设定、更多收成三中心；写作页可按合同一键写本章，并可查看/恢复章节历史、搜索全书；AI 大纲 / 设定助手可预览、逐条勾选、撤销并显示费用；长篇流水线已下沉 Rust，GUI / RPC / CLI 共用 `longform_run_chapter`；导入新增 EPUB，导出新增 Markdown / DOCX；更新包带 SHA-256 校验；`gen_log` 增加保留策略；新增 GitHub Actions 与三语检查脚本。
 
 **持续优化**：欢迎在 [Issues](https://github.com/ksasukirk/kk_novel_ai/issues) 提建议，或直接向作者反馈。合理诉求会尽量排进后续迭代（见 [`docs/todo.md`](docs/todo.md) 与本文第 11 节）。
 
@@ -76,7 +78,9 @@
 
 ---
 
-## 1. 本版（0.2.46）做了什么
+## 1. 历史版本（0.2.46）做了什么
+
+> 0.2.80 的变更见 [`CHANGELOG.md`](CHANGELOG.md)；以下保留 0.2.46 的交付记录。
 
 相对 `0.2.45`，导入 TXT 仍只可选翻书名和章标题，**正文保持原文**；打开写作页后，每段粘条可选中 / 英 / 日并点「翻译本段」，工具栏「翻译本章」会按段依次翻写（多段先确认）。长文由后端自动切块，已是目标语则跳过不调模型，译文不由后端写盘、由前端写回并保存。CLI / RPC 提供同一套 `chapter_translate`。npm / Cargo / Tauri 版本对齐到 `0.2.46`。
 

@@ -3,7 +3,7 @@
   代码路径: kk_novel_ai/src/components/TropePickPanel.vue
 -->
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { appState } from "../stores/appState.js";
 import { aiPanelForm, insertInstructionText } from "../stores/aiPanelState.js";
 import { isPlotKind, isTropeKind, tropeKindLabelKey } from "../utils/tropeKinds.js";
@@ -37,6 +37,8 @@ const categoryFilter = ref("");
 /** 弱关联 attrs.styles："" | "__nostyle__" | 规范文风名 */
 const styleTagFilter = ref("");
 const expandedId = ref("");
+/** 分类/文风筛选区默认收起，先让卡片有空间 */
+const filtersOpen = ref(false);
 
 const showPlotFilters = computed(
   () => kindFilter.value === "all" || kindFilter.value === "trope" || kindFilter.value === "kink"
@@ -129,11 +131,33 @@ const visibleItems = computed(() => {
   return list;
 });
 
+const PAGE_SIZE = 120;
+const shownCount = ref(PAGE_SIZE);
+const pagedItems = computed(() => visibleItems.value.slice(0, shownCount.value));
+const hasMore = computed(() => visibleItems.value.length > pagedItems.value.length);
+
+watch([kindFilter, searchQuery, categoryFilter, styleTagFilter], () => {
+  shownCount.value = PAGE_SIZE;
+});
+
+function showMore() {
+  shownCount.value += PAGE_SIZE;
+}
+
 const selectedCount = computed(() => (aiPanelForm.selectedTropeIds || []).length);
 
 const visibleCountText = computed(() =>
   t("trope.visibleCount", { n: visibleItems.value.length, m: kindItems.value.length })
 );
+
+const activeFilterCount = computed(
+  () => (categoryFilter.value ? 1 : 0) + (styleTagFilter.value ? 1 : 0)
+);
+
+function clearFilters() {
+  categoryFilter.value = "";
+  styleTagFilter.value = "";
+}
 
 function setKindFilter(id) {
   kindFilter.value = id;
@@ -241,7 +265,25 @@ function onHide() {
       class="pick-search"
       :placeholder="$t('trope.searchPh')"
     />
-    <div v-show="showPlotFilters" class="filter-partition">
+    <div v-if="showPlotFilters" class="pick-filter-bar">
+      <button
+        type="button"
+        class="chip"
+        :class="{ 'chip-active': filtersOpen || activeFilterCount }"
+        @click="filtersOpen = !filtersOpen"
+      >
+        {{ $t("trope.filters") }}<template v-if="activeFilterCount"> · {{ activeFilterCount }}</template>
+      </button>
+      <button
+        v-if="activeFilterCount"
+        type="button"
+        class="pick-head-btn"
+        @click="clearFilters"
+      >
+        {{ $t("trope.clearFilters") }}
+      </button>
+    </div>
+    <div v-show="showPlotFilters && filtersOpen" class="filter-partition">
       <span class="partition-label">{{ $t("trope.fieldTags") }}</span>
       <div class="cat-row">
         <button
@@ -265,7 +307,7 @@ function onHide() {
         </button>
       </div>
     </div>
-    <div v-show="showPlotFilters" class="filter-partition">
+    <div v-show="showPlotFilters && filtersOpen" class="filter-partition">
       <span class="partition-label">{{ $t("trope.styleTag") }}</span>
       <div class="cat-row">
         <button
@@ -292,7 +334,7 @@ function onHide() {
     <p class="muted pick-count-line">{{ visibleCountText }}</p>
     <div class="pick-list">
       <article
-        v-for="item in visibleItems"
+        v-for="item in pagedItems"
         :key="item.id"
         class="pick-card"
         :class="{
@@ -348,6 +390,14 @@ function onHide() {
           </p>
         </div>
       </article>
+      <button
+        v-if="hasMore"
+        type="button"
+        class="app-btn pick-more"
+        @click="showMore"
+      >
+        {{ $t("trope.loadMore", { n: visibleItems.length - pagedItems.length }) }}
+      </button>
       <p v-if="!visibleItems.length" class="muted empty-hint">{{ $t("trope.empty") }}</p>
     </div>
   </aside>
@@ -469,6 +519,21 @@ function onHide() {
   gap: 6px;
   align-content: start;
   padding-right: 2px;
+}
+.pick-more {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-top: 4px;
+}
+.pick-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 1500px) {
+  .pick-list {
+    grid-template-columns: 1fr;
+  }
 }
 .pick-card {
   border-radius: 8px;

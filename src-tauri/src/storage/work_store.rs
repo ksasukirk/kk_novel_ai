@@ -3,12 +3,12 @@
 
 use super::schema;
 use super::{open_schema_db, work_sqlite_path};
+use crate::chat::ChatSession;
 use crate::error::{AppError, AppResult};
 use crate::project::{
     ChapterMeta, LoreEntry, LoreLink, LoreSource, MemoryStore, NovelProject, OutlineMindMap,
     VolumeMeta,
 };
-use crate::chat::ChatSession;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 use std::path::Path;
@@ -89,16 +89,18 @@ pub fn save_full_project(
             project.trope_summary_at,
             project.trope_summary_fingerprint,
             if project.trope_summary_dirty { 1 } else { 0 },
-            if project.legacy_sections_collapsed { 1 } else { 0 },
+            if project.legacy_sections_collapsed {
+                1
+            } else {
+                0
+            },
         ],
     )
     .map_err(|e| AppError::msg(format!("save project_meta: {e}")))?;
 
     // 若只更新 meta，保留已有 content
-    let mut body_map: std::collections::HashMap<String, String> = chapter_bodies
-        .iter()
-        .cloned()
-        .collect();
+    let mut body_map: std::collections::HashMap<String, String> =
+        chapter_bodies.iter().cloned().collect();
     if body_map.is_empty() {
         let mut stmt = tx
             .prepare("SELECT id, content FROM chapters")
@@ -419,7 +421,9 @@ pub fn load_memory(root: &Path) -> AppResult<MemoryStore> {
     }
     let conn = open_work_db(root)?;
     let json: Option<String> = conn
-        .query_row("SELECT value_json FROM memory WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT value_json FROM memory WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| AppError::msg(e.to_string()))?;
     Ok(json
@@ -444,7 +448,9 @@ pub fn load_stats_json(root: &Path) -> AppResult<Option<Value>> {
     }
     let conn = open_work_db(root)?;
     let json: Option<String> = conn
-        .query_row("SELECT value_json FROM stats WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT value_json FROM stats WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| AppError::msg(e.to_string()))?;
     Ok(json.and_then(|s| serde_json::from_str(&s).ok()))
@@ -513,11 +519,9 @@ pub fn load_novel_chat(root: &Path) -> AppResult<Option<ChatSession>> {
     }
     let conn = open_work_db(root)?;
     let json: Option<String> = conn
-        .query_row(
-            "SELECT value_json FROM novel_chat WHERE id = 1",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT value_json FROM novel_chat WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| AppError::msg(e.to_string()))?;
     Ok(json.and_then(|s| serde_json::from_str(&s).ok()))
@@ -544,9 +548,7 @@ pub fn list_gen_activity(root: &Path, limit: usize) -> AppResult<Vec<Value>> {
     }
     let conn = open_work_db(root)?;
     let mut stmt = conn
-        .prepare(
-            "SELECT line_json FROM gen_activity ORDER BY id DESC LIMIT ?1",
-        )
+        .prepare("SELECT line_json FROM gen_activity ORDER BY id DESC LIMIT ?1")
         .map_err(|e| AppError::msg(e.to_string()))?;
     let rows = stmt
         .query_map(params![limit as i64], |r| r.get::<_, String>(0))

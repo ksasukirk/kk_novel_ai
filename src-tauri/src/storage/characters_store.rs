@@ -39,11 +39,9 @@ pub fn load_meta() -> AppResult<Option<NovelProject>> {
     }
     let conn = open_characters_db()?;
     let json: Option<String> = conn
-        .query_row(
-            "SELECT meta_json FROM project_meta LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT meta_json FROM project_meta LIMIT 1", [], |r| {
+            r.get(0)
+        })
         .optional()
         .map_err(|e| AppError::msg(e.to_string()))?;
     Ok(json.and_then(|s| serde_json::from_str(&s).ok()))

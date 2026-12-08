@@ -6,14 +6,16 @@ use crate::error::{AppError, AppResult};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
+#[cfg(not(target_os = "android"))]
+#[cfg(not(target_os = "android"))]
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 #[cfg(not(target_os = "android"))]
 use tauri::Emitter;
 #[cfg(not(target_os = "android"))]
-#[cfg(not(target_os = "android"))]
-use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
 
 pub const GITHUB_REPO: &str = "ksasukirk/kk_novel_ai";
 const USER_AGENT: &str = "kk_novel_ai";
@@ -135,6 +137,11 @@ pub async fn check_update() -> AppResult<Value> {
         .to_string();
     let assets = rel.assets.unwrap_or_default();
     let exe = pick_exe_asset(&assets);
+    let exe_name = exe.and_then(|a| a.name.clone()).unwrap_or_default();
+    let sha = assets.iter().find(|a| {
+        let name = a.name.as_deref().unwrap_or("");
+        !exe_name.is_empty() && name.eq_ignore_ascii_case(&format!("{exe_name}.sha256"))
+    });
     let has_update = !latest.is_empty() && version_gt(&latest, current);
     Ok(json!({
         "current": current,
@@ -147,7 +154,8 @@ pub async fn check_update() -> AppResult<Value> {
                 format!("https://api.github.com/repos/{GITHUB_REPO}/releases/assets/{id}")
             }).unwrap_or_default()
         }),
-        "asset_name": exe.and_then(|a| a.name.clone()).unwrap_or_default(),
+        "asset_name": exe_name,
+        "sha256_url": sha.and_then(|a| a.browser_download_url.clone()).unwrap_or_default(),
         "html_url": rel.html_url.unwrap_or_default(),
     }))
 }
@@ -169,15 +177,31 @@ pub async fn download_update(
     asset_name: String,
     latest: String,
     api_download_url: String,
+    sha256_url: String,
 ) -> AppResult<Value> {
     #[cfg(target_os = "android")]
     {
-        let _ = (app, download_url, asset_name, latest, api_download_url);
+        let _ = (
+            app,
+            download_url,
+            asset_name,
+            latest,
+            api_download_url,
+            sha256_url,
+        );
         return Err(AppError::t("errors.androidOpenGithubApk"));
     }
     #[cfg(not(target_os = "android"))]
     {
-        download_update_inner(app, download_url, asset_name, latest, api_download_url).await
+        download_update_inner(
+            app,
+            download_url,
+            asset_name,
+            latest,
+            api_download_url,
+            sha256_url,
+        )
+        .await
     }
 }
 
@@ -188,6 +212,7 @@ async fn download_update_inner(
     asset_name: String,
     latest: String,
     api_download_url: String,
+    sha256_url: String,
 ) -> AppResult<Value> {
     let mut urls: Vec<String> = Vec::new();
     for raw in [api_download_url.trim(), download_url.trim()] {
@@ -259,16 +284,72 @@ async fn download_update_inner(
         }
     }
     file.flush().await?;
+    drop(file);
     let _ = app.emit(
         "update-download-progress",
         json!({ "received": received, "total": total }),
     );
+    verify_sha256(&client, &sha256_url, &dest).await?;
     Ok(json!({
         "ok": true,
         "path": dest.to_string_lossy(),
         "received": received,
         "total": total,
     }))
+}
+
+/// 若 Release 提供 `<exe>.sha256`，下载后强制校验；没有该资产时保持旧行为。
+#[cfg(not(target_os = "android"))]
+async fn verify_sha256(
+    client: &reqwest::Client,
+    sha256_url: &str,
+    path: &std::path::Path,
+) -> AppResult<()> {
+    let url = sha256_url.trim();
+    if url.is_empty() {
+        return Ok(());
+    }
+    let resp = client
+        .get(url)
+        .header("Accept", "application/octet-stream")
+        .send()
+        .await
+        .map_err(|e| {
+            AppError::t_fmt("errors.updateChecksumFetchFailed", &[("e", &e.to_string())])
+        })?;
+    if !resp.status().is_success() {
+        return Err(AppError::t_fmt(
+            "errors.updateChecksumFetchFailed",
+            &[("e", &resp.status().to_string())],
+        ));
+    }
+    let text = resp.text().await.unwrap_or_default();
+    let expected = text
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .find(|token| token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|s| s.to_ascii_lowercase())
+        .ok_or_else(|| AppError::t("errors.updateChecksumInvalid"))?;
+
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let actual = format!("{:x}", hasher.finalize());
+    if actual != expected {
+        let _ = tokio::fs::remove_file(path).await;
+        return Err(AppError::t_fmt(
+            "errors.updateChecksumMismatch",
+            &[("expected", &expected), ("actual", &actual)],
+        ));
+    }
+    Ok(())
 }
 
 /// 启动已下载的新版本并退出当前进程（不覆盖正在运行的 exe）
@@ -289,7 +370,9 @@ pub fn launch_and_quit(app: AppHandle, path: String) -> AppResult<Value> {
             std::process::Command::new("cmd")
                 .args(["/C", "start", "", &p.to_string_lossy()])
                 .spawn()
-                .map_err(|e| AppError::t_fmt("errors.cannotLaunchNewVersion", &[("e", &e.to_string())]))?;
+                .map_err(|e| {
+                    AppError::t_fmt("errors.cannotLaunchNewVersion", &[("e", &e.to_string())])
+                })?;
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -298,7 +381,9 @@ pub fn launch_and_quit(app: AppHandle, path: String) -> AppResult<Value> {
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn()
-                .map_err(|e| AppError::t_fmt("errors.cannotLaunchNewVersion", &[("e", &e.to_string())]))?;
+                .map_err(|e| {
+                    AppError::t_fmt("errors.cannotLaunchNewVersion", &[("e", &e.to_string())])
+                })?;
         }
         app.exit(0);
         Ok(json!({ "ok": true }))
